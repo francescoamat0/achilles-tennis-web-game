@@ -1,10 +1,12 @@
 import Phaser from 'phaser'
 import { Player } from '../entities/Player'
+import { Ball } from '../entities/Ball'
 import { courtDimensions, courtPalette, playerTuning, worldBounds } from '../config/gameConfig'
 import { controlsTuning } from '../config/controlsConfig'
 
 export class CourtScene extends Phaser.Scene {
   private player!: Player
+  private ball!: Ball
   private debugText!: Phaser.GameObjects.Text
   private aimGuide!: Phaser.GameObjects.Graphics
   private hitFlashRemainingMs = 0
@@ -20,6 +22,7 @@ export class CourtScene extends Phaser.Scene {
     this.drawCourt()
 
     this.player = new Player(this, worldBounds.width / 2, worldBounds.height - 180)
+    this.ball = new Ball(this, worldBounds.width / 2, worldBounds.height - 250)
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08)
     this.cameras.main.setDeadzone(80, 80)
 
@@ -29,13 +32,20 @@ export class CourtScene extends Phaser.Scene {
 
   public update(_: number, delta: number): void {
     this.player.update(delta)
+    this.updateBallFromHitInput()
+    this.ball.update(delta)
     this.drawAimGuide()
     this.updateHitFlash(delta)
+    const ballPosition = this.ball.getPosition()
+    const ballVelocity = this.ball.getVelocity()
     this.debugText.setText([
       `FPS: ${Math.round(this.game.loop.actualFps)}`,
       `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)})`,
       `Aim: ${this.player.getAimAngleDegrees().toFixed(1)} deg`,
       `Hit: ${this.getHitStateText()}`,
+      `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
+      `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)})`,
+      `BallSpeed: ${this.ball.getSpeed2D().toFixed(1)} bounces=${this.ball.getBounceCount()}`,
     ])
   }
 
@@ -106,7 +116,7 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createDebugOverlay(): void {
-    const panel = this.add.rectangle(16, 16, 280, 112, 0x0f1b18, 0.82)
+    const panel = this.add.rectangle(16, 16, 560, 178, 0x0f1b18, 0.82)
     panel.setOrigin(0, 0)
     panel.setStrokeStyle(2, 0x2a4e45, 1)
     panel.setScrollFactor(0)
@@ -118,6 +128,17 @@ export class CourtScene extends Phaser.Scene {
         color: courtPalette.debugText,
       })
       .setScrollFactor(0)
+  }
+
+  private updateBallFromHitInput(): void {
+    if (!this.player.wasHitTriggeredThisFrame()) {
+      return
+    }
+
+    const aimDirection = this.player.getAimDirection()
+    const launchX = this.player.x + aimDirection.x * 24
+    const launchY = this.player.y + aimDirection.y * 24
+    this.ball.launch(launchX, launchY, aimDirection)
   }
 
   private createAimGuide(): void {

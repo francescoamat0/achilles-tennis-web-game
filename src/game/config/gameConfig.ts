@@ -13,6 +13,9 @@ export const courtPalette = {
   aimGuide: 0xf3f7f4,
   aimReticle: 0xffcf66,
   hitActive: 0xe3684f,
+  ballFill: 0xf9e27d,
+  ballOutline: 0x35524b,
+  ballShadow: 0x1a2b26,
   debugPanel: 'rgba(15, 27, 24, 0.82)',
   debugText: '#e8f8ee',
 } as const
