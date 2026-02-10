@@ -1,10 +1,13 @@
 import Phaser from 'phaser'
 import { Player } from '../entities/Player'
 import { courtDimensions, courtPalette, playerTuning, worldBounds } from '../config/gameConfig'
+import { controlsTuning } from '../config/controlsConfig'
 
 export class CourtScene extends Phaser.Scene {
   private player!: Player
   private debugText!: Phaser.GameObjects.Text
+  private aimGuide!: Phaser.GameObjects.Graphics
+  private hitFlashRemainingMs = 0
 
   constructor() {
     super('CourtScene')
@@ -21,13 +24,18 @@ export class CourtScene extends Phaser.Scene {
     this.cameras.main.setDeadzone(80, 80)
 
     this.createDebugOverlay()
+    this.createAimGuide()
   }
 
-  public update(): void {
-    this.player.update()
+  public update(_: number, delta: number): void {
+    this.player.update(delta)
+    this.drawAimGuide()
+    this.updateHitFlash(delta)
     this.debugText.setText([
       `FPS: ${Math.round(this.game.loop.actualFps)}`,
       `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)})`,
+      `Aim: ${this.player.getAimAngleDegrees().toFixed(1)} deg`,
+      `Hit: ${this.getHitStateText()}`,
     ])
   }
 
@@ -98,7 +106,7 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createDebugOverlay(): void {
-    const panel = this.add.rectangle(16, 16, 240, 58, 0x0f1b18, 0.82)
+    const panel = this.add.rectangle(16, 16, 280, 112, 0x0f1b18, 0.82)
     panel.setOrigin(0, 0)
     panel.setStrokeStyle(2, 0x2a4e45, 1)
     panel.setScrollFactor(0)
@@ -110,5 +118,49 @@ export class CourtScene extends Phaser.Scene {
         color: courtPalette.debugText,
       })
       .setScrollFactor(0)
+  }
+
+  private createAimGuide(): void {
+    this.aimGuide = this.add.graphics()
+  }
+
+  private drawAimGuide(): void {
+    this.aimGuide.clear()
+
+    const aimDirection = this.player.getAimDirection()
+    const startX = this.player.x
+    const startY = this.player.y
+    const endX = startX + aimDirection.x * controlsTuning.aimLineLength
+    const endY = startY + aimDirection.y * controlsTuning.aimLineLength
+    const isHitActive = this.player.isHitting() || this.hitFlashRemainingMs > 0
+    const lineColor = isHitActive ? courtPalette.hitActive : courtPalette.aimGuide
+
+    this.aimGuide.lineStyle(3, lineColor, 0.95)
+    this.aimGuide.lineBetween(startX, startY, endX, endY)
+    this.aimGuide.lineStyle(2, courtPalette.playerOutline, 1)
+    this.aimGuide.strokeCircle(endX, endY, controlsTuning.reticleRadius)
+    this.aimGuide.fillStyle(courtPalette.aimReticle, 0.55)
+    this.aimGuide.fillCircle(endX, endY, controlsTuning.reticleRadius * 0.42)
+  }
+
+  private updateHitFlash(deltaMs: number): void {
+    if (this.player.wasHitTriggeredThisFrame()) {
+      this.hitFlashRemainingMs = controlsTuning.hitDurationMs
+    } else {
+      this.hitFlashRemainingMs = Math.max(0, this.hitFlashRemainingMs - deltaMs)
+    }
+  }
+
+  private getHitStateText(): string {
+    if (this.player.isHitting()) {
+      return 'ACTIVE'
+    }
+
+    const cooldownRemaining = this.player.getHitCooldownRemainingMs()
+    if (cooldownRemaining > 0) {
+      return `COOLDOWN ${Math.ceil(cooldownRemaining)}ms`
+    }
+
+    return 'READY'
   }
 }
