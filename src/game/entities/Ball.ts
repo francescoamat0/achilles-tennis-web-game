@@ -57,6 +57,26 @@ export class Ball {
     this.syncVisuals()
   }
 
+  public place(
+    x: number,
+    y: number,
+    height = 0,
+    velocityX = 0,
+    velocityY = 0,
+    velocityZ = 0,
+  ): void {
+    this.position.set(x, y)
+    this.previousPosition.set(x, y)
+    this.lastBouncePosition.set(x, y)
+    this.height = height
+    this.previousHeight = height
+    this.velocity.set(velocityX, velocityY, velocityZ)
+    this.bouncedThisFrame = false
+    this.bounceMultiplier = 1
+    this.dragMultiplier = 1
+    this.syncVisuals()
+  }
+
   public update(deltaMs: number): void {
     const deltaSeconds = deltaMs / 1000
     this.previousPosition.copy(this.position)

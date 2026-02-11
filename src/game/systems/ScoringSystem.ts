@@ -2,6 +2,12 @@ import { scoringTuning } from '../config/scoringConfig'
 
 export type Side = 'player' | 'opponent'
 
+export type ScoringEvent = {
+  pointWinner: Side
+  gameWinner: Side | null
+  setWinner: Side | null
+}
+
 const pointLabels = ['0', '15', '30', '40'] as const
 
 function otherSide(side: Side): Side {
@@ -13,9 +19,9 @@ export class ScoringSystem {
   private games: Record<Side, number> = { player: 0, opponent: 0 }
   private setWinner: Side | null = null
 
-  public awardPoint(side: Side): void {
+  public awardPoint(side: Side): ScoringEvent {
     if (this.setWinner) {
-      return
+      return { pointWinner: side, gameWinner: null, setWinner: this.setWinner }
     }
 
     this.points[side] += 1
@@ -32,7 +38,10 @@ export class ScoringSystem {
       this.points.player = 0
       this.points.opponent = 0
       this.evaluateSetWin()
+      return { pointWinner: side, gameWinner: side, setWinner: this.setWinner }
     }
+
+    return { pointWinner: side, gameWinner: null, setWinner: this.setWinner }
   }
 
   public getGameScoreDisplay(): string {
@@ -55,6 +64,14 @@ export class ScoringSystem {
 
   public getSetWinner(): Side | null {
     return this.setWinner
+  }
+
+  public getPoints(side: Side): number {
+    return this.points[side]
+  }
+
+  public getGames(side: Side): number {
+    return this.games[side]
   }
 
   private evaluateSetWin(): void {

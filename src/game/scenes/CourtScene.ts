@@ -7,14 +7,22 @@ import { controlsTuning } from '../config/controlsConfig'
 import { rulesTuning } from '../config/rulesConfig'
 import { aiDifficultyTuning, aiTuning, type AIDifficulty, type AIState } from '../config/aiConfig'
 import { ballTuning } from '../config/ballConfig'
+import { matchTuning, type MatchPhase } from '../config/matchConfig'
 import { ScoringSystem, type Side } from '../systems/ScoringSystem'
 import {
   type ShotType,
   type TimingQuality,
   shotTypeTuning,
   timingQualityTuning,
-  timingTuning,
 } from '../config/shotConfig'
+
+type ServiceBox = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right'
+
+type TimingEvaluation = {
+  quality: TimingQuality
+  severity: number
+  delta: number
+}
 
 export class CourtScene extends Phaser.Scene {
   private player!: Player
@@ -24,24 +32,34 @@ export class CourtScene extends Phaser.Scene {
   private scoreText!: Phaser.GameObjects.Text
   private aimGuide!: Phaser.GameObjects.Graphics
   private hitFlashRemainingMs = 0
+
   private playerMovementBounds!: Phaser.Geom.Rectangle
   private opponentMovementBounds!: Phaser.Geom.Rectangle
+
+  private matchPhase: MatchPhase = 'pre_serve'
+  private serverSide: Side = 'player'
+  private expectedHitter: Side = 'player'
+  private rallyLastHitter: Side = 'player'
+  private serveIsDeuceCourt = true
+  private expectedServeBox: ServiceBox = 'top_left'
   private shotActive = false
-  private bouncesSinceHit = 0
-  private ruleState = 'IDLE'
-  private ruleDetail = 'Press click/space to hit'
+  private currentShotIsServe = true
+  private currentShotBounceCount = 0
+  private pendingPointResetMs = 0
+
+  private ruleState = 'INIT'
+  private ruleDetail = ''
   private lastTimingQuality: TimingQuality = 'perfect'
-  private lastTimingDeltaMs = 0
+  private lastTimingDelta = 0
   private lastShotType: ShotType = 'flat'
-  private lastHitTimestampMs = 0
+
   private aiState: AIState = 'reposition'
   private aiDifficulty: AIDifficulty = aiTuning.defaultDifficulty
   private aiReactionRemainingMs = 0
-  private aiHasAttemptedThisRally = false
   private aiTargetRefreshRemainingMs = 0
   private readonly aiPrepareTarget = new Phaser.Math.Vector2()
+
   private readonly scoring = new ScoringSystem()
-  private rallyLastHitter: Side = 'player'
 
   constructor() {
     super('CourtScene')
@@ -57,43 +75,42 @@ export class CourtScene extends Phaser.Scene {
     this.drawCourt()
 
     this.player = new Player(this, worldBounds.width / 2, worldBounds.height - 180)
-    this.player.setMovementBounds(this.playerMovementBounds)
     this.opponent = new Opponent(this, worldBounds.width / 2, worldBounds.height / 2 - aiTuning.homeYOffset)
-    this.opponent.setMovementBounds(this.opponentMovementBounds)
     this.ball = new Ball(this, worldBounds.width / 2, worldBounds.height - 250)
+
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08)
     this.cameras.main.setDeadzone(80, 80)
 
     this.createDebugOverlay()
     this.createScoreboardOverlay()
     this.createAimGuide()
-    this.lastHitTimestampMs = this.time.now - timingTuning.idealSwingIntervalMs
+
+    this.beginPoint(true)
   }
 
   public update(_: number, delta: number): void {
     this.player.update(delta)
-    this.updateBallFromHitInput()
-    this.ball.update(delta)
-    this.updateOpponentAI(delta)
-    this.resolveNetCollisionAndRules()
-    this.resolveBounceRules()
+
+    if (this.matchPhase === 'between_points') {
+      this.updateBetweenPoints(delta)
+      this.updateOpponentReposition(delta)
+    } else {
+      if (this.matchPhase === 'pre_serve' && !this.shotActive) {
+        this.syncBallToServer()
+      }
+      this.handlePlayerHitInput()
+      this.updateOpponentAI(delta)
+
+      if (this.shotActive) {
+        this.ball.update(delta)
+        this.resolveNetCollisionAndRules()
+        this.resolveBounceRules()
+      }
+    }
+
     this.drawAimGuide()
     this.updateHitFlash(delta)
-    const ballPosition = this.ball.getPosition()
-    const ballVelocity = this.ball.getVelocity()
-    this.debugText.setText([
-      `FPS: ${Math.round(this.game.loop.actualFps)}`,
-      `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)})`,
-      `Aim: ${this.player.getAimAngleDegrees().toFixed(1)} deg`,
-      `Hit: ${this.getHitStateText()}`,
-      `Shot: ${this.lastShotType} timing=${this.lastTimingQuality} (${this.lastTimingDeltaMs.toFixed(0)}ms)`,
-      `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
-      `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)})`,
-      `BallSpeed: ${this.ball.getSpeed2D().toFixed(1)} bounces=${this.ball.getBounceCount()}`,
-      `Rule: ${this.ruleState}`,
-      `RuleDetail: ${this.ruleDetail}`,
-      `AI: ${this.aiState} (${this.aiDifficulty}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
-    ])
+    this.updateDebugText()
     this.updateScoreboardText()
   }
 
@@ -218,7 +235,7 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createDebugOverlay(): void {
-    const panel = this.add.rectangle(16, 16, 540, 196, 0x0f1b18, 0.76)
+    const panel = this.add.rectangle(16, 16, 610, 218, 0x0f1b18, 0.76)
     panel.setOrigin(0, 0)
     panel.setStrokeStyle(2, 0x2a4e45, 1)
     panel.setScrollFactor(0)
@@ -233,7 +250,7 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createScoreboardOverlay(): void {
-    const panel = this.add.rectangle(worldBounds.width / 2, 28, 320, 46, 0x0f1b18, 0.78)
+    const panel = this.add.rectangle(worldBounds.width / 2, 28, 360, 46, 0x0f1b18, 0.78)
     panel.setOrigin(0.5, 0)
     panel.setStrokeStyle(2, 0x2a4e45, 1)
     panel.setScrollFactor(0)
@@ -248,65 +265,91 @@ export class CourtScene extends Phaser.Scene {
       .setScrollFactor(0)
   }
 
-  private updateBallFromHitInput(): void {
+  private createAimGuide(): void {
+    this.aimGuide = this.add.graphics()
+  }
+
+  private updateDebugText(): void {
+    const ballPosition = this.ball.getPosition()
+    const ballVelocity = this.ball.getVelocity()
+    this.debugText.setText([
+      `FPS: ${Math.round(this.game.loop.actualFps)}`,
+      `Phase: ${this.matchPhase} server=${this.serverSide} expected=${this.expectedHitter}`,
+      `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)}) Aim=${this.player.getAimAngleDegrees().toFixed(1)} deg`,
+      `Hit: ${this.getHitStateText()} shot=${this.lastShotType} timing=${this.lastTimingQuality} dY=${this.lastTimingDelta.toFixed(1)}`,
+      `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
+      `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)}) bounces=${this.ball.getBounceCount()}`,
+      `Rule: ${this.ruleState}`,
+      `RuleDetail: ${this.ruleDetail}`,
+      `AI: ${this.aiState} (${this.aiDifficulty}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
+    ])
+  }
+
+  private updateScoreboardText(): void {
+    const winner = this.scoring.getSetWinner()
+    if (winner) {
+      this.scoreText.setText(
+        `Set ${this.scoring.getSetScoreDisplay()} | Winner: ${winner === 'player' ? 'Player' : 'Opponent'}`,
+      )
+      return
+    }
+
+    this.scoreText.setText(
+      `Games ${this.scoring.getSetScoreDisplay()} | Points ${this.scoring.getGameScoreDisplay()} | Serve ${this.serverSide}`,
+    )
+  }
+
+  private updateBetweenPoints(deltaMs: number): void {
+    if (this.scoring.getSetWinner()) {
+      return
+    }
+
+    this.pendingPointResetMs = Math.max(0, this.pendingPointResetMs - deltaMs)
+    if (this.pendingPointResetMs <= 0) {
+      this.beginPoint(false)
+    }
+  }
+
+  private handlePlayerHitInput(): void {
     if (!this.player.wasHitTriggeredThisFrame()) {
       return
     }
 
-    const nowMs = this.time.now
-    const shotType = this.player.getSelectedShotType()
-    const timingQuality = this.getTimingQuality(nowMs)
-    const shotTimingSeverity = this.getTimingSeverity(nowMs, timingQuality)
-    const timingProfile = timingQualityTuning[timingQuality]
-    const shotProfile = shotTypeTuning[shotType]
-
-    const powerMultiplier = Phaser.Math.Linear(1, timingProfile.powerMultiplier, shotTimingSeverity)
-    const timingVerticalMultiplier = Phaser.Math.Linear(1, timingProfile.verticalMultiplier, shotTimingSeverity)
-    const jitterDegrees = Phaser.Math.Linear(0.8, timingProfile.accuracyJitterDeg, shotTimingSeverity)
-    const jitterRadians = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-jitterDegrees, jitterDegrees))
-
-    const launchDirection = this.player.getAimDirection().clone().rotate(jitterRadians)
-    if (launchDirection.y > -0.15) {
-      launchDirection.y = -0.15
-      launchDirection.normalize()
+    if (this.expectedHitter !== 'player') {
+      this.ruleState = 'TURN_WAIT'
+      this.ruleDetail = 'Wait for incoming ball'
+      return
     }
-    const launchX = this.player.x + launchDirection.x * 24
-    const launchY = this.player.y + launchDirection.y * 24
-    this.ball.launch(
-      launchX,
-      launchY,
-      launchDirection,
-      shotProfile.speedMultiplier * powerMultiplier,
-      shotProfile.verticalMultiplier * timingVerticalMultiplier,
-      shotProfile.bounceMultiplier,
-      shotProfile.dragMultiplier,
-    )
-    this.shotActive = true
-    this.bouncesSinceHit = 0
-    this.aiHasAttemptedThisRally = false
-    this.rallyLastHitter = 'player'
-    this.aiState = 'reposition'
-    this.aiReactionRemainingMs = 0
-    this.aiTargetRefreshRemainingMs = 0
-    this.lastShotType = shotType
-    this.lastTimingQuality = timingQuality
-    this.lastTimingDeltaMs = nowMs - this.lastHitTimestampMs - timingTuning.idealSwingIntervalMs
-    this.lastHitTimestampMs = nowMs
-    this.ruleState = 'SHOT_LIVE'
-    this.ruleDetail = `Waiting first bounce (${shotType}, ${timingQuality})`
+
+    if (!this.canSideHitBall('player')) {
+      this.ruleState = 'NO_CONTACT'
+      this.ruleDetail = 'Ball not in strike zone'
+      return
+    }
+
+    const shotType = this.player.getSelectedShotType()
+    const timing = this.evaluateTimingForSide('player')
+    const isServe = this.matchPhase === 'pre_serve' && this.serverSide === 'player'
+
+    let direction: Phaser.Math.Vector2
+    if (isServe) {
+      const target = this.getServeTargetPoint('player', this.serveIsDeuceCourt)
+      direction = new Phaser.Math.Vector2(target.x - this.player.x, target.y - this.player.y).normalize()
+    } else {
+      direction = this.player.getAimDirection()
+    }
+
+    this.executeStrike('player', direction, shotType, timing, isServe, 0)
   }
 
   private updateOpponentAI(deltaMs: number): void {
     const profile = aiDifficultyTuning[this.aiDifficulty]
     const homeTarget = new Phaser.Math.Vector2(
       worldBounds.width / 2 + aiTuning.homeXOffset,
-      worldBounds.height / 2 - aiTuning.homeYOffset,
+      this.opponentMovementBounds.top + aiTuning.defendDepthFromTop,
     )
-    const ballPosition = this.ball.getPosition()
-    const ballVelocity = this.ball.getVelocity()
-    const incomingToOpponent = this.isBallIncomingToOpponent(ballPosition, ballVelocity)
 
-    if (!this.shotActive || this.aiHasAttemptedThisRally) {
+    if (this.expectedHitter !== 'opponent' || this.matchPhase === 'between_points') {
       this.aiState = 'reposition'
       this.aiReactionRemainingMs = 0
       this.aiTargetRefreshRemainingMs = 0
@@ -319,96 +362,303 @@ export class CourtScene extends Phaser.Scene {
       return
     }
 
-    if (this.aiState === 'reposition') {
-      if (!incomingToOpponent) {
-        this.opponent.moveToward(
-          homeTarget,
-          profile.moveSpeed,
-          aiTuning.moveArriveDistance,
-          aiTuning.moveSnapDistance,
-        )
-        return
-      }
-
+    if (this.matchPhase === 'pre_serve' && this.serverSide === 'opponent') {
+      const servePosition = this.getServePosition('opponent', this.serveIsDeuceCourt)
       this.aiState = 'prepare'
-      this.aiReactionRemainingMs = profile.reactionDelayMs
-      this.aiTargetRefreshRemainingMs = 0
-    }
-
-    if (this.aiState === 'prepare') {
-      if (!incomingToOpponent) {
-        this.aiState = 'reposition'
-        return
-      }
-
-      this.aiTargetRefreshRemainingMs -= deltaMs
-      if (this.aiTargetRefreshRemainingMs <= 0) {
-        this.aiPrepareTarget.copy(this.getPredictedInterceptTarget(ballPosition, ballVelocity))
-        this.aiTargetRefreshRemainingMs = aiTuning.prepareTargetRefreshMs
-      }
-
       this.opponent.moveToward(
-        this.aiPrepareTarget,
+        servePosition,
         profile.moveSpeed,
         aiTuning.moveArriveDistance,
         aiTuning.moveSnapDistance,
       )
 
-      const distanceToBall = Phaser.Math.Distance.Between(
-        this.opponent.x,
-        this.opponent.y,
-        ballPosition.x,
-        ballPosition.y,
-      )
-      const hittableNow = distanceToBall <= aiTuning.hitDistanceThreshold && this.ball.getHeight() <= aiTuning.maxHitHeight
-
-      if (!hittableNow) {
+      if (!this.canSideHitBall('opponent')) {
+        this.aiReactionRemainingMs = profile.reactionDelayMs
         return
       }
 
       this.aiReactionRemainingMs = Math.max(0, this.aiReactionRemainingMs - deltaMs)
       if (this.aiReactionRemainingMs > 0) {
-        this.opponent.stopMovement()
         return
       }
 
-      this.aiState = 'hit'
-    }
-
-    if (this.aiState !== 'hit') {
+      const target = this.getServeTargetPoint('opponent', this.serveIsDeuceCourt)
+      const direction = new Phaser.Math.Vector2(target.x - this.opponent.x, target.y - this.opponent.y).normalize()
+      this.executeStrike('opponent', direction, this.pickAIShotType(), { quality: 'perfect', severity: 0, delta: 0 }, true, profile.errorDeg * 0.35)
       return
     }
 
-    this.aiHasAttemptedThisRally = true
-    this.aiState = 'reposition'
+    const ballPosition = this.ball.getPosition()
+    const ballVelocity = this.ball.getVelocity()
+    const incomingToOpponent = this.isBallIncomingToOpponent(ballPosition, ballVelocity)
 
+    this.aiState = 'prepare'
+    if (!incomingToOpponent) {
+      this.aiState = 'reposition'
+      this.aiReactionRemainingMs = profile.reactionDelayMs
+      this.opponent.moveToward(
+        homeTarget,
+        profile.moveSpeed,
+        aiTuning.moveArriveDistance,
+        aiTuning.moveSnapDistance,
+      )
+      return
+    }
+
+    this.aiTargetRefreshRemainingMs -= deltaMs
+    if (this.aiTargetRefreshRemainingMs <= 0) {
+      this.aiPrepareTarget.copy(this.getPredictedInterceptTarget(ballPosition, ballVelocity))
+      this.aiTargetRefreshRemainingMs = aiTuning.prepareTargetRefreshMs
+    }
+
+    this.opponent.moveToward(
+      this.aiPrepareTarget,
+      profile.moveSpeed,
+      aiTuning.moveArriveDistance,
+      aiTuning.moveSnapDistance,
+    )
+
+    if (!this.canSideHitBall('opponent')) {
+      this.aiReactionRemainingMs = profile.reactionDelayMs
+      return
+    }
+
+    this.aiReactionRemainingMs = Math.max(0, this.aiReactionRemainingMs - deltaMs)
+    if (this.aiReactionRemainingMs > 0) {
+      return
+    }
+
+    this.aiState = 'hit'
     if (Math.random() < profile.missChance) {
-      this.ruleState = 'AI_MISS'
-      this.ruleDetail = 'Opponent mistimed the ball'
-      this.awardRallyTo('player')
+      this.concludePoint('player', 'AI_MISS', 'Opponent mistimed the ball')
       return
     }
 
-    const targetVector = new Phaser.Math.Vector2(this.player.x - this.opponent.x, this.player.y - this.opponent.y)
-    const errorRadians = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-profile.errorDeg, profile.errorDeg))
-    targetVector.normalize().rotate(errorRadians)
-    if (targetVector.y < 0.2) {
-      targetVector.y = 0.2
-      targetVector.normalize()
-    }
-
-    const launchX = this.opponent.x + targetVector.x * 24
-    const launchY = this.opponent.y + targetVector.y * 24
-    this.ball.launch(launchX, launchY, targetVector, 0.96, 0.92, 1, 1)
-    this.bouncesSinceHit = 0
-    this.shotActive = true
-    this.rallyLastHitter = 'opponent'
-    this.ruleState = 'AI_RETURN'
-    this.ruleDetail = 'Opponent returned ball'
+    const targetVector = new Phaser.Math.Vector2(this.player.x - this.opponent.x, this.player.y - this.opponent.y).normalize()
+    const timing = this.evaluateTimingForSide('opponent')
+    this.executeStrike('opponent', targetVector, this.pickAIShotType(), timing, false, profile.errorDeg)
   }
 
-  private createAimGuide(): void {
-    this.aimGuide = this.add.graphics()
+  private executeStrike(
+    side: Side,
+    baseDirection: Phaser.Math.Vector2,
+    shotType: ShotType,
+    timing: TimingEvaluation,
+    isServe: boolean,
+    extraErrorDeg: number,
+  ): void {
+    const timingProfile = timingQualityTuning[timing.quality]
+    const shotProfile = shotTypeTuning[shotType]
+
+    const powerMultiplier = Phaser.Math.Linear(1, timingProfile.powerMultiplier, timing.severity)
+    const timingVerticalMultiplier = Phaser.Math.Linear(1, timingProfile.verticalMultiplier, timing.severity)
+    const timingJitterDeg = Phaser.Math.Linear(0.7, timingProfile.accuracyJitterDeg, timing.severity)
+
+    const serveJitterScale = isServe ? 0.72 : 1
+    const totalJitterDeg = timingJitterDeg * serveJitterScale + extraErrorDeg
+    const jitterRadians = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-totalJitterDeg, totalJitterDeg))
+
+    const launchDirection = baseDirection.clone().rotate(jitterRadians).normalize()
+
+    if (!isServe) {
+      if (side === 'player' && launchDirection.y > -0.1) {
+        launchDirection.y = -0.1
+        launchDirection.normalize()
+      }
+      if (side === 'opponent' && launchDirection.y < 0.1) {
+        launchDirection.y = 0.1
+        launchDirection.normalize()
+      }
+    }
+
+    const actor = side === 'player' ? this.player : this.opponent
+    const launchX = actor.x + launchDirection.x * 24
+    const launchY = actor.y + launchDirection.y * 24
+
+    const serveSpeedMul = isServe ? matchTuning.servePowerMultiplier : 1
+    const serveVerticalMul = isServe ? matchTuning.serveVerticalMultiplier : 1
+
+    this.ball.launch(
+      launchX,
+      launchY,
+      launchDirection,
+      shotProfile.speedMultiplier * powerMultiplier * serveSpeedMul,
+      shotProfile.verticalMultiplier * timingVerticalMultiplier * serveVerticalMul,
+      shotProfile.bounceMultiplier,
+      shotProfile.dragMultiplier,
+    )
+
+    this.shotActive = true
+    this.matchPhase = 'rally'
+    this.currentShotIsServe = isServe
+    this.currentShotBounceCount = 0
+    this.rallyLastHitter = side
+    this.expectedHitter = this.otherSide(side)
+    this.lastShotType = shotType
+    this.lastTimingQuality = timing.quality
+    this.lastTimingDelta = timing.delta
+    this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
+
+    this.setRallyMovementBounds()
+
+    this.ruleState = isServe ? 'SERVE_STRIKE' : 'RALLY_STRIKE'
+    this.ruleDetail = `${side} hit ${shotType} (${timing.quality})`
+  }
+
+  private resolveNetCollisionAndRules(): void {
+    if (!this.shotActive) {
+      return
+    }
+
+    const netY = worldBounds.height / 2
+    const didHitNet = this.ball.resolveNetCollision(
+      netY,
+      rulesTuning.netHalfThickness,
+      rulesTuning.netHeight,
+      rulesTuning.netBounceDampingX,
+      rulesTuning.netBounceDampingY,
+      rulesTuning.netBounceDampingZ,
+      rulesTuning.minNetPopHeight,
+    )
+
+    if (!didHitNet) {
+      return
+    }
+
+    this.concludePoint(this.otherSide(this.rallyLastHitter), 'NET_TOUCH', 'Ball contacted net')
+  }
+
+  private resolveBounceRules(): void {
+    if (!this.shotActive || !this.ball.didBounceThisFrame()) {
+      return
+    }
+
+    this.currentShotBounceCount += 1
+    const bouncePoint = this.ball.getLastBouncePosition()
+
+    if (!this.isInsideSinglesCourt(bouncePoint)) {
+      this.concludePoint(
+        this.otherSide(this.rallyLastHitter),
+        'OUT',
+        `Bounce out at (${bouncePoint.x.toFixed(0)}, ${bouncePoint.y.toFixed(0)})`,
+      )
+      return
+    }
+
+    if (this.currentShotIsServe && this.currentShotBounceCount === 1) {
+      if (!this.isInsideServiceBox(bouncePoint, this.expectedServeBox)) {
+        this.concludePoint(this.otherSide(this.serverSide), 'SERVE_FAULT', 'Serve missed target box')
+        return
+      }
+
+      this.currentShotIsServe = false
+      this.ruleState = 'SERVE_IN'
+      this.ruleDetail = 'Serve landed in correct service box'
+      return
+    }
+
+    if (this.currentShotBounceCount === 1) {
+      if (this.isPointOnSide(bouncePoint, this.rallyLastHitter)) {
+        this.concludePoint(this.otherSide(this.rallyLastHitter), 'FAULT', 'First bounce on hitter side')
+        return
+      }
+
+      this.ruleState = 'LEGAL_BOUNCE'
+      this.ruleDetail = 'Valid first bounce, return expected'
+      return
+    }
+
+    this.concludePoint(this.rallyLastHitter, 'DOUBLE_BOUNCE', 'Rally ended on second bounce')
+  }
+
+  private concludePoint(winner: Side, state: string, detail: string): void {
+    this.ruleState = state
+    this.ruleDetail = detail
+    this.awardRallyTo(winner)
+  }
+
+  private awardRallyTo(side: Side): void {
+    const scoringEvent = this.scoring.awardPoint(side)
+
+    this.shotActive = false
+    this.matchPhase = 'between_points'
+    this.pendingPointResetMs = scoringEvent.setWinner ? 0 : matchTuning.betweenPointsDelayMs
+    this.currentShotBounceCount = 0
+    this.currentShotIsServe = true
+    this.expectedHitter = this.serverSide
+    this.rallyLastHitter = side
+    this.aiState = 'reposition'
+    this.aiReactionRemainingMs = 0
+    this.aiTargetRefreshRemainingMs = 0
+
+    if (scoringEvent.gameWinner) {
+      this.serverSide = this.otherSide(this.serverSide)
+      this.ruleDetail = `${this.ruleDetail} | Game ${scoringEvent.gameWinner}`
+    }
+
+    if (scoringEvent.setWinner) {
+      this.ruleDetail = `${this.ruleDetail} | Set ${scoringEvent.setWinner}`
+    }
+  }
+
+  private beginPoint(isInitial: boolean): void {
+    this.matchPhase = 'pre_serve'
+    this.shotActive = false
+    this.currentShotIsServe = true
+    this.currentShotBounceCount = 0
+    this.pendingPointResetMs = 0
+    this.expectedHitter = this.serverSide
+    this.rallyLastHitter = this.serverSide
+    this.serveIsDeuceCourt = this.getServeIsDeuceCourt()
+    this.expectedServeBox = this.getServeTargetBox(this.serverSide, this.serveIsDeuceCourt)
+
+    const playerServePosition = this.getServePosition('player', this.serveIsDeuceCourt)
+    const playerReceivePosition = this.getReceivePosition('player', this.serveIsDeuceCourt)
+    const opponentServePosition = this.getServePosition('opponent', this.serveIsDeuceCourt)
+    const opponentReceivePosition = this.getReceivePosition('opponent', this.serveIsDeuceCourt)
+
+    if (this.serverSide === 'player') {
+      this.player.setPosition(playerServePosition.x, playerServePosition.y)
+      this.opponent.setPosition(opponentReceivePosition.x, opponentReceivePosition.y)
+      this.player.setMovementBounds(this.getServeBounds('player', this.serveIsDeuceCourt))
+      this.opponent.setMovementBounds(this.opponentMovementBounds)
+    } else {
+      this.player.setPosition(playerReceivePosition.x, playerReceivePosition.y)
+      this.opponent.setPosition(opponentServePosition.x, opponentServePosition.y)
+      this.player.setMovementBounds(this.playerMovementBounds)
+      this.opponent.setMovementBounds(this.getServeBounds('opponent', this.serveIsDeuceCourt))
+    }
+
+    this.syncBallToServer()
+
+    const servingSideLabel = this.serverSide === 'player' ? 'Player' : 'Opponent'
+    const courtLabel = this.serveIsDeuceCourt ? 'deuce' : 'ad'
+    this.ruleState = 'PRE_SERVE'
+    this.ruleDetail = isInitial
+      ? `${servingSideLabel} starts serving (${courtLabel})`
+      : `${servingSideLabel} to serve (${courtLabel})`
+
+    this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
+    this.aiTargetRefreshRemainingMs = 0
+    this.aiState = 'reposition'
+  }
+
+  private setRallyMovementBounds(): void {
+    this.player.setMovementBounds(this.playerMovementBounds)
+    this.opponent.setMovementBounds(this.opponentMovementBounds)
+  }
+
+  private syncBallToServer(): void {
+    const serverIsRight = this.isSideOnRightCourt(this.serverSide, this.serveIsDeuceCourt)
+
+    if (this.serverSide === 'player') {
+      const xOffset = serverIsRight ? 15 : -15
+      this.ball.place(this.player.x + xOffset, this.player.y - 18, 14)
+      return
+    }
+
+    const xOffset = serverIsRight ? 15 : -15
+    this.ball.place(this.opponent.x + xOffset, this.opponent.y + 18, 14)
   }
 
   private drawAimGuide(): void {
@@ -438,6 +688,22 @@ export class CourtScene extends Phaser.Scene {
     }
   }
 
+  private updateOpponentReposition(deltaMs: number): void {
+    const profile = aiDifficultyTuning[this.aiDifficulty]
+    const homeTarget = new Phaser.Math.Vector2(
+      worldBounds.width / 2 + aiTuning.homeXOffset,
+      this.opponentMovementBounds.top + aiTuning.defendDepthFromTop,
+    )
+    this.aiState = 'reposition'
+    this.aiReactionRemainingMs = Math.max(0, this.aiReactionRemainingMs - deltaMs)
+    this.opponent.moveToward(
+      homeTarget,
+      profile.moveSpeed,
+      aiTuning.moveArriveDistance,
+      aiTuning.moveSnapDistance,
+    )
+  }
+
   private getHitStateText(): string {
     if (this.player.isHitting()) {
       return 'ACTIVE'
@@ -449,6 +715,88 @@ export class CourtScene extends Phaser.Scene {
     }
 
     return 'READY'
+  }
+
+  private canSideHitBall(side: Side): boolean {
+    if (this.expectedHitter !== side) {
+      return false
+    }
+
+    if (this.matchPhase === 'pre_serve' && side !== this.serverSide) {
+      return false
+    }
+
+    if (this.matchPhase === 'rally' && !this.shotActive) {
+      return false
+    }
+
+    const actor = side === 'player' ? this.player : this.opponent
+    const ballPosition = this.ball.getPosition()
+    const distance = Phaser.Math.Distance.Between(actor.x, actor.y, ballPosition.x, ballPosition.y)
+
+    if (distance > matchTuning.strikeDistance) {
+      return false
+    }
+
+    if (this.ball.getHeight() > matchTuning.strikeMaxHeight) {
+      return false
+    }
+
+    const netY = worldBounds.height / 2
+    if (side === 'player' && ballPosition.y < netY - 22) {
+      return false
+    }
+
+    if (side === 'opponent' && ballPosition.y > netY + 22) {
+      return false
+    }
+
+    return true
+  }
+
+  private evaluateTimingForSide(side: Side): TimingEvaluation {
+    if (this.matchPhase === 'pre_serve') {
+      return { quality: 'perfect', severity: 0, delta: 0 }
+    }
+
+    const actorY = side === 'player' ? this.player.y : this.opponent.y
+    const strikeY = actorY + (side === 'player' ? -6 : 6)
+    const ballPosition = this.ball.getPosition()
+    const ballHeight = this.ball.getHeight()
+    const depthDelta = side === 'player' ? ballPosition.y - strikeY : strikeY - ballPosition.y
+    const depthAbs = Math.abs(depthDelta)
+    const heightAbs = Math.abs(ballHeight - matchTuning.strikeHeightPreference)
+
+    if (depthAbs <= matchTuning.timingDepthTolerance && heightAbs <= matchTuning.timingHeightTolerance) {
+      return { quality: 'perfect', severity: 0, delta: depthDelta }
+    }
+
+    const quality: TimingQuality = depthDelta < 0 ? 'early' : 'late'
+    const depthSeverity = depthAbs / (matchTuning.timingDepthTolerance * 3)
+    const heightSeverity = heightAbs / (matchTuning.timingHeightTolerance * 3)
+    const severity = Phaser.Math.Clamp(Math.max(depthSeverity, heightSeverity), 0.2, 1)
+
+    return { quality, severity, delta: depthDelta }
+  }
+
+  private pickAIShotType(): ShotType {
+    const roll = Math.random()
+
+    if (this.aiDifficulty === 'easy') {
+      if (roll < 0.68) return 'flat'
+      if (roll < 0.86) return 'slice'
+      return 'topspin'
+    }
+
+    if (this.aiDifficulty === 'hard') {
+      if (roll < 0.42) return 'flat'
+      if (roll < 0.72) return 'topspin'
+      return 'slice'
+    }
+
+    if (roll < 0.54) return 'flat'
+    if (roll < 0.8) return 'topspin'
+    return 'slice'
   }
 
   private getPlayerMovementBounds(): Phaser.Geom.Rectangle {
@@ -477,63 +825,94 @@ export class CourtScene extends Phaser.Scene {
     return new Phaser.Geom.Rectangle(minX, minY, maxX - minX, maxY - minY)
   }
 
-  private resolveNetCollisionAndRules(): void {
-    if (!this.shotActive) {
-      return
-    }
+  private getServeBounds(side: Side, isDeuceCourt: boolean): Phaser.Geom.Rectangle {
+    const servePosition = this.getServePosition(side, isDeuceCourt)
+    const width = 74
+    const height = 56
+    const minX = Phaser.Math.Clamp(servePosition.x - width / 2, 0, worldBounds.width - width)
+    const minY = Phaser.Math.Clamp(servePosition.y - height / 2, 0, worldBounds.height - height)
 
-    const netY = worldBounds.height / 2
-    const didHitNet = this.ball.resolveNetCollision(
-      netY,
-      rulesTuning.netHalfThickness,
-      rulesTuning.netHeight,
-      rulesTuning.netBounceDampingX,
-      rulesTuning.netBounceDampingY,
-      rulesTuning.netBounceDampingZ,
-      rulesTuning.minNetPopHeight,
-    )
-
-    if (!didHitNet) {
-      return
-    }
-
-    this.ruleState = 'NET_TOUCH'
-    this.ruleDetail = 'Ball contacted net'
-    this.awardRallyTo(this.otherSide(this.rallyLastHitter))
+    return new Phaser.Geom.Rectangle(minX, minY, width, height)
   }
 
-  private resolveBounceRules(): void {
-    if (!this.shotActive || !this.ball.didBounceThisFrame()) {
-      return
+  private getServePosition(side: Side, isDeuceCourt: boolean): Phaser.Math.Vector2 {
+    const centerX = worldBounds.width / 2
+    const baselineTopY = worldBounds.height / 2 - courtDimensions.height / 2
+    const baselineBottomY = worldBounds.height / 2 + courtDimensions.height / 2
+    const sideIsRight = this.isSideOnRightCourt(side, isDeuceCourt)
+    const x = centerX + (sideIsRight ? 1 : -1) * matchTuning.serveLateralOffset
+
+    if (side === 'player') {
+      return new Phaser.Math.Vector2(x, baselineBottomY + matchTuning.serveBaselineOffset)
     }
 
-    this.bouncesSinceHit += 1
-    const bouncePoint = this.ball.getLastBouncePosition()
-    const inBounds = this.isInsideSinglesCourt(bouncePoint)
-    const onOpponentHalf = bouncePoint.y < worldBounds.height / 2
+    return new Phaser.Math.Vector2(x, baselineTopY - matchTuning.serveBaselineOffset)
+  }
 
-    if (!inBounds) {
-      this.ruleState = 'OUT'
-      this.ruleDetail = `Bounce out at (${bouncePoint.x.toFixed(0)}, ${bouncePoint.y.toFixed(0)})`
-      this.awardRallyTo(this.otherSide(this.rallyLastHitter))
-      return
+  private getReceivePosition(side: Side, isDeuceCourt: boolean): Phaser.Math.Vector2 {
+    const sideIsRight = this.isSideOnRightCourt(side, isDeuceCourt)
+    const centerX = worldBounds.width / 2
+    const lateralOffset = sideIsRight ? 86 : -86
+    const baselineTopY = worldBounds.height / 2 - courtDimensions.height / 2
+    const baselineBottomY = worldBounds.height / 2 + courtDimensions.height / 2
+
+    if (side === 'player') {
+      return new Phaser.Math.Vector2(centerX + lateralOffset, baselineBottomY - 34)
     }
 
-    if (this.bouncesSinceHit === 1) {
-      if (onOpponentHalf) {
-        this.ruleState = 'LEGAL_BOUNCE'
-        this.ruleDetail = 'First bounce on opponent half'
-      } else {
-        this.ruleState = 'FAULT'
-        this.ruleDetail = 'First bounce on player half'
-        this.awardRallyTo(this.otherSide(this.rallyLastHitter))
-      }
-      return
+    return new Phaser.Math.Vector2(centerX + lateralOffset, baselineTopY + 34)
+  }
+
+  private getServeTargetBox(server: Side, isDeuceCourt: boolean): ServiceBox {
+    if (server === 'player') {
+      return isDeuceCourt ? 'top_left' : 'top_right'
     }
 
-    this.ruleState = 'DOUBLE_BOUNCE'
-    this.ruleDetail = 'Rally ended on second bounce'
-    this.awardRallyTo(this.rallyLastHitter)
+    return isDeuceCourt ? 'bottom_right' : 'bottom_left'
+  }
+
+  private getServeTargetPoint(server: Side, isDeuceCourt: boolean): Phaser.Math.Vector2 {
+    const box = this.getServeTargetBox(server, isDeuceCourt)
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const halfSinglesW = courtDimensions.singlesWidth / 2
+    const { serviceLineOffset } = courtDimensions
+
+    const leftX = centerX - halfSinglesW + matchTuning.serveTargetInsetX
+    const rightX = centerX + halfSinglesW - matchTuning.serveTargetInsetX
+    const topY = centerY - serviceLineOffset + matchTuning.serveTargetInsetY
+    const bottomY = centerY + serviceLineOffset - matchTuning.serveTargetInsetY
+
+    switch (box) {
+      case 'top_left':
+        return new Phaser.Math.Vector2(leftX, topY)
+      case 'top_right':
+        return new Phaser.Math.Vector2(rightX, topY)
+      case 'bottom_left':
+        return new Phaser.Math.Vector2(leftX, bottomY)
+      case 'bottom_right':
+        return new Phaser.Math.Vector2(rightX, bottomY)
+    }
+  }
+
+  private isInsideServiceBox(point: Phaser.Math.Vector2, box: ServiceBox): boolean {
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const halfSinglesW = courtDimensions.singlesWidth / 2
+    const leftBound = centerX - halfSinglesW
+    const rightBound = centerX + halfSinglesW
+    const topServiceY = centerY - courtDimensions.serviceLineOffset
+    const bottomServiceY = centerY + courtDimensions.serviceLineOffset
+
+    const inLeft = point.x >= leftBound && point.x <= centerX
+    const inRight = point.x >= centerX && point.x <= rightBound
+    const inTop = point.y >= topServiceY && point.y <= centerY
+    const inBottom = point.y >= centerY && point.y <= bottomServiceY
+
+    if (box === 'top_left') return inLeft && inTop
+    if (box === 'top_right') return inRight && inTop
+    if (box === 'bottom_left') return inLeft && inBottom
+    return inRight && inBottom
   }
 
   private isInsideSinglesCourt(point: Phaser.Math.Vector2): boolean {
@@ -550,11 +929,19 @@ export class CourtScene extends Phaser.Scene {
     return point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
   }
 
+  private isPointOnSide(point: Phaser.Math.Vector2, side: Side): boolean {
+    const netY = worldBounds.height / 2
+    if (side === 'player') {
+      return point.y >= netY
+    }
+    return point.y <= netY
+  }
+
   private isBallIncomingToOpponent(
     ballPosition: Phaser.Math.Vector2,
     ballVelocity: Phaser.Math.Vector3,
   ): boolean {
-    if (!this.shotActive) {
+    if (!this.shotActive || this.expectedHitter !== 'opponent') {
       return false
     }
 
@@ -574,27 +961,25 @@ export class CourtScene extends Phaser.Scene {
     const stepInDepthY = this.opponentMovementBounds.top + aiTuning.stepInDepthFromTop
     const maxForwardY = centerY - aiTuning.minNetStandoff
     const predictedBounce = this.predictNextBouncePoint(ballPosition, ballVelocity, this.ball.getHeight())
+
     const shouldStepIn =
       predictedBounce.y < centerY &&
       predictedBounce.y > aiTuning.shortBallBounceY &&
       this.ball.getHeight() < 38
+
     const strategicDepthY = shouldStepIn ? stepInDepthY : defendDepthY
     const interceptY = Phaser.Math.Clamp(
       strategicDepthY,
       this.opponentMovementBounds.top + 10,
       Math.min(this.opponentMovementBounds.bottom - 10, maxForwardY),
     )
-    let predictedX = ballPosition.x
 
+    let predictedX = predictedBounce.x
     if (ballVelocity.y < -1) {
       const timeToIntercept = (interceptY - ballPosition.y) / ballVelocity.y
       if (timeToIntercept > 0 && Number.isFinite(timeToIntercept)) {
         predictedX = ballPosition.x + ballVelocity.x * timeToIntercept
-      } else {
-        predictedX = predictedBounce.x
       }
-    } else {
-      predictedX = predictedBounce.x
     }
 
     const clampedX = Phaser.Math.Clamp(
@@ -602,13 +987,8 @@ export class CourtScene extends Phaser.Scene {
       this.opponentMovementBounds.left + 10,
       this.opponentMovementBounds.right - 10,
     )
-    const clampedY = Phaser.Math.Clamp(
-      interceptY,
-      this.opponentMovementBounds.top + 10,
-      this.opponentMovementBounds.bottom - 10,
-    )
 
-    return new Phaser.Math.Vector2(clampedX, clampedY)
+    return new Phaser.Math.Vector2(clampedX, interceptY)
   }
 
   private predictNextBouncePoint(
@@ -626,63 +1006,26 @@ export class CourtScene extends Phaser.Scene {
       return position.clone()
     }
 
-    const bounceX = position.x + velocity.x * timeToGround
-    const bounceY = position.y + velocity.y * timeToGround
-    return new Phaser.Math.Vector2(bounceX, bounceY)
-  }
-
-  private getTimingQuality(nowMs: number): TimingQuality {
-    const intervalMs = nowMs - this.lastHitTimestampMs
-    const deltaMs = intervalMs - timingTuning.idealSwingIntervalMs
-
-    if (Math.abs(deltaMs) <= timingTuning.perfectWindowMs) {
-      return 'perfect'
-    }
-
-    return deltaMs < 0 ? 'early' : 'late'
-  }
-
-  private getTimingSeverity(nowMs: number, timingQuality: TimingQuality): number {
-    if (timingQuality === 'perfect') {
-      return 0
-    }
-
-    const intervalMs = nowMs - this.lastHitTimestampMs
-    const deltaFromPerfect = Math.max(
-      0,
-      Math.abs(intervalMs - timingTuning.idealSwingIntervalMs) - timingTuning.perfectWindowMs,
+    return new Phaser.Math.Vector2(
+      position.x + velocity.x * timeToGround,
+      position.y + velocity.y * timeToGround,
     )
+  }
 
-    if (timingQuality === 'early') {
-      return Phaser.Math.Clamp(deltaFromPerfect / timingTuning.earlyMaxPenaltyMs, 0.2, 1)
+  private isSideOnRightCourt(side: Side, isDeuceCourt: boolean): boolean {
+    if (isDeuceCourt) {
+      return side === 'player'
     }
 
-    return Phaser.Math.Clamp(deltaFromPerfect / timingTuning.lateMaxPenaltyMs, 0.2, 1)
+    return side === 'opponent'
+  }
+
+  private getServeIsDeuceCourt(): boolean {
+    const totalPointsInGame = this.scoring.getPoints('player') + this.scoring.getPoints('opponent')
+    return totalPointsInGame % 2 === 0
   }
 
   private otherSide(side: Side): Side {
     return side === 'player' ? 'opponent' : 'player'
-  }
-
-  private awardRallyTo(side: Side): void {
-    this.shotActive = false
-    this.aiHasAttemptedThisRally = false
-    this.aiState = 'reposition'
-    this.bouncesSinceHit = 0
-    this.scoring.awardPoint(side)
-  }
-
-  private updateScoreboardText(): void {
-    const winner = this.scoring.getSetWinner()
-    if (winner) {
-      this.scoreText.setText(
-        `Set ${this.scoring.getSetScoreDisplay()} | Winner: ${winner === 'player' ? 'Player' : 'Opponent'}`,
-      )
-      return
-    }
-
-    this.scoreText.setText(
-      `Games ${this.scoring.getSetScoreDisplay()} | Points ${this.scoring.getGameScoreDisplay()}`,
-    )
   }
 }
