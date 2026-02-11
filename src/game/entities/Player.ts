@@ -15,6 +15,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private hitCooldownRemainingMs = 0
   private hitTriggeredThisFrame = false
   private wasPointerDown = false
+  private movementBounds: Phaser.Geom.Rectangle | null = null
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, 'player')
@@ -69,6 +70,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     this.hitDurationRemainingMs = Math.max(0, this.hitDurationRemainingMs - deltaMs)
     this.hitCooldownRemainingMs = Math.max(0, this.hitCooldownRemainingMs - deltaMs)
+    this.applyMovementBounds()
   }
 
   public getAimDirection(): Phaser.Math.Vector2 {
@@ -91,6 +93,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return this.hitCooldownRemainingMs
   }
 
+  public setMovementBounds(bounds: Phaser.Geom.Rectangle): void {
+    this.movementBounds = bounds
+    this.applyMovementBounds()
+  }
+
   private updateAimDirection(): void {
     const pointerWorld = this.scene.input.activePointer.positionToCamera(
       this.scene.cameras.main,
@@ -107,5 +114,23 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     pointerDirection.normalize()
     this.aimDirection.copy(pointerDirection)
+  }
+
+  private applyMovementBounds(): void {
+    if (!this.movementBounds) {
+      return
+    }
+
+    const clampedX = Phaser.Math.Clamp(this.x, this.movementBounds.left, this.movementBounds.right)
+    const clampedY = Phaser.Math.Clamp(this.y, this.movementBounds.top, this.movementBounds.bottom)
+
+    if (clampedX !== this.x) {
+      this.x = clampedX
+      this.setVelocityX(0)
+    }
+    if (clampedY !== this.y) {
+      this.y = clampedY
+      this.setVelocityY(0)
+    }
   }
 }

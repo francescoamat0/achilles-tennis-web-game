@@ -10,6 +10,7 @@ export class CourtScene extends Phaser.Scene {
   private debugText!: Phaser.GameObjects.Text
   private aimGuide!: Phaser.GameObjects.Graphics
   private hitFlashRemainingMs = 0
+  private playerMovementBounds!: Phaser.Geom.Rectangle
 
   constructor() {
     super('CourtScene')
@@ -17,11 +18,13 @@ export class CourtScene extends Phaser.Scene {
 
   public create(): void {
     this.physics.world.setBounds(0, 0, worldBounds.width, worldBounds.height)
+    this.playerMovementBounds = this.getPlayerMovementBounds()
 
     this.createPlayerTexture()
     this.drawCourt()
 
     this.player = new Player(this, worldBounds.width / 2, worldBounds.height - 180)
+    this.player.setMovementBounds(this.playerMovementBounds)
     this.ball = new Ball(this, worldBounds.width / 2, worldBounds.height - 250)
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08)
     this.cameras.main.setDeadzone(80, 80)
@@ -84,12 +87,25 @@ export class CourtScene extends Phaser.Scene {
     g.lineBetween(centerX, centerY + halfOuterH - centerMarkLength, centerX, centerY + halfOuterH)
 
     const netY = centerY
-    g.lineStyle(6, courtPalette.netPost, 1)
-    g.lineBetween(centerX - halfOuterW - 6, netY - 24, centerX - halfOuterW - 6, netY + 24)
-    g.lineBetween(centerX + halfOuterW + 6, netY - 24, centerX + halfOuterW + 6, netY + 24)
+    const netLeft = centerX - halfOuterW
+    const netWidth = width
+    const netHeight = 12
+    const meshTop = netY - netHeight / 2
+    const meshBottom = netY + netHeight / 2
 
-    g.lineStyle(3, courtPalette.net, 0.95)
-    g.lineBetween(centerX - halfOuterW, netY, centerX + halfOuterW, netY)
+    g.fillStyle(courtPalette.net, 0.95)
+    g.fillRect(netLeft, meshTop, netWidth, netHeight)
+
+    g.lineStyle(2, courtPalette.netPost, 1)
+    g.lineBetween(netLeft - 6, netY - 28, netLeft - 6, netY + 28)
+    g.lineBetween(netLeft + netWidth + 6, netY - 28, netLeft + netWidth + 6, netY + 28)
+
+    g.lineStyle(1, courtPalette.netPost, 0.25)
+    for (let x = netLeft + 8; x < netLeft + netWidth; x += 16) {
+      g.lineBetween(x, meshTop, x, meshBottom)
+    }
+    g.lineStyle(1, courtPalette.netPost, 0.35)
+    g.lineBetween(netLeft, netY, netLeft + netWidth, netY)
 
     this.add.rectangle(centerX, centerY + 10, width + 10, 22, 0x20322d, 0.16).setDepth(-1)
   }
@@ -103,20 +119,31 @@ export class CourtScene extends Phaser.Scene {
     const g = this.add.graphics()
     g.setVisible(false)
 
-    g.fillStyle(courtPalette.playerShadow, 0.25)
-    g.fillEllipse(size / 2, size * 0.64, playerTuning.radius * 1.4, playerTuning.radius * 0.9)
+    const centerX = size / 2
 
-    g.lineStyle(3, courtPalette.playerOutline, 1)
+    g.fillStyle(courtPalette.playerShadow, 0.26)
+    g.fillEllipse(centerX, 46, 30, 12)
+
+    g.lineStyle(2, courtPalette.playerOutline, 1)
     g.fillStyle(courtPalette.playerFill, 1)
-    g.fillCircle(size / 2, size / 2, playerTuning.radius)
-    g.strokeCircle(size / 2, size / 2, playerTuning.radius)
+    g.fillRoundedRect(centerX - 10, 24, 20, 18, 7)
+    g.strokeRoundedRect(centerX - 10, 24, 20, 18, 7)
+
+    g.fillStyle(courtPalette.playerOutline, 0.88)
+    g.fillRoundedRect(centerX - 7, 40, 5, 10, 2)
+    g.fillRoundedRect(centerX + 2, 40, 5, 10, 2)
+
+    g.fillStyle(0xffe0a6, 1)
+    g.fillCircle(centerX, 18, 7)
+    g.lineStyle(2, courtPalette.playerOutline, 1)
+    g.strokeCircle(centerX, 18, 7)
 
     g.generateTexture('player', size, size)
     g.destroy()
   }
 
   private createDebugOverlay(): void {
-    const panel = this.add.rectangle(16, 16, 560, 178, 0x0f1b18, 0.82)
+    const panel = this.add.rectangle(16, 16, 520, 156, 0x0f1b18, 0.76)
     panel.setOrigin(0, 0)
     panel.setStrokeStyle(2, 0x2a4e45, 1)
     panel.setScrollFactor(0)
@@ -136,6 +163,10 @@ export class CourtScene extends Phaser.Scene {
     }
 
     const aimDirection = this.player.getAimDirection()
+    if (aimDirection.y > -0.2) {
+      aimDirection.y = -0.2
+      aimDirection.normalize()
+    }
     const launchX = this.player.x + aimDirection.x * 24
     const launchY = this.player.y + aimDirection.y * 24
     this.ball.launch(launchX, launchY, aimDirection)
@@ -183,5 +214,18 @@ export class CourtScene extends Phaser.Scene {
     }
 
     return 'READY'
+  }
+
+  private getPlayerMovementBounds(): Phaser.Geom.Rectangle {
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const halfOuterW = courtDimensions.width / 2
+    const halfOuterH = courtDimensions.height / 2
+    const minX = centerX - halfOuterW + playerTuning.boundsPadding
+    const maxX = centerX + halfOuterW - playerTuning.boundsPadding
+    const minY = centerY + playerTuning.netClearance
+    const maxY = centerY + halfOuterH - playerTuning.boundsPadding
+
+    return new Phaser.Geom.Rectangle(minX, minY, maxX - minX, maxY - minY)
   }
 }

@@ -32,6 +32,8 @@ export const courtDimensions = {
 export const playerTuning = {
   speed: 280,
   radius: 14,
+  boundsPadding: 24,
+  netClearance: 18,
 } as const
 
 const worldWidth = 1280
