@@ -1,9 +1,12 @@
 import Phaser from 'phaser'
 import { Player } from '../entities/Player'
 import { Ball } from '../entities/Ball'
+import { Opponent } from '../entities/Opponent'
 import { courtDimensions, courtPalette, playerTuning, worldBounds } from '../config/gameConfig'
 import { controlsTuning } from '../config/controlsConfig'
 import { rulesTuning } from '../config/rulesConfig'
+import { aiDifficultyTuning, aiTuning, type AIDifficulty, type AIState } from '../config/aiConfig'
+import { ballTuning } from '../config/ballConfig'
 import {
   type ShotType,
   type TimingQuality,
@@ -14,11 +17,13 @@ import {
 
 export class CourtScene extends Phaser.Scene {
   private player!: Player
+  private opponent!: Opponent
   private ball!: Ball
   private debugText!: Phaser.GameObjects.Text
   private aimGuide!: Phaser.GameObjects.Graphics
   private hitFlashRemainingMs = 0
   private playerMovementBounds!: Phaser.Geom.Rectangle
+  private opponentMovementBounds!: Phaser.Geom.Rectangle
   private shotActive = false
   private bouncesSinceHit = 0
   private ruleState = 'IDLE'
@@ -27,6 +32,12 @@ export class CourtScene extends Phaser.Scene {
   private lastTimingDeltaMs = 0
   private lastShotType: ShotType = 'flat'
   private lastHitTimestampMs = 0
+  private aiState: AIState = 'reposition'
+  private aiDifficulty: AIDifficulty = aiTuning.defaultDifficulty
+  private aiReactionRemainingMs = 0
+  private aiHasAttemptedThisRally = false
+  private aiTargetRefreshRemainingMs = 0
+  private readonly aiPrepareTarget = new Phaser.Math.Vector2()
 
   constructor() {
     super('CourtScene')
@@ -35,12 +46,16 @@ export class CourtScene extends Phaser.Scene {
   public create(): void {
     this.physics.world.setBounds(0, 0, worldBounds.width, worldBounds.height)
     this.playerMovementBounds = this.getPlayerMovementBounds()
+    this.opponentMovementBounds = this.getOpponentMovementBounds()
 
     this.createPlayerTexture()
+    this.createOpponentTexture()
     this.drawCourt()
 
     this.player = new Player(this, worldBounds.width / 2, worldBounds.height - 180)
     this.player.setMovementBounds(this.playerMovementBounds)
+    this.opponent = new Opponent(this, worldBounds.width / 2, worldBounds.height / 2 - aiTuning.homeYOffset)
+    this.opponent.setMovementBounds(this.opponentMovementBounds)
     this.ball = new Ball(this, worldBounds.width / 2, worldBounds.height - 250)
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08)
     this.cameras.main.setDeadzone(80, 80)
@@ -54,6 +69,7 @@ export class CourtScene extends Phaser.Scene {
     this.player.update(delta)
     this.updateBallFromHitInput()
     this.ball.update(delta)
+    this.updateOpponentAI(delta)
     this.resolveNetCollisionAndRules()
     this.resolveBounceRules()
     this.drawAimGuide()
@@ -71,6 +87,7 @@ export class CourtScene extends Phaser.Scene {
       `BallSpeed: ${this.ball.getSpeed2D().toFixed(1)} bounces=${this.ball.getBounceCount()}`,
       `Rule: ${this.ruleState}`,
       `RuleDetail: ${this.ruleDetail}`,
+      `AI: ${this.aiState} (${this.aiDifficulty}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
     ])
   }
 
@@ -164,6 +181,36 @@ export class CourtScene extends Phaser.Scene {
     g.destroy()
   }
 
+  private createOpponentTexture(): void {
+    if (this.textures.exists('opponent')) {
+      return
+    }
+
+    const size = 64
+    const g = this.add.graphics()
+    g.setVisible(false)
+    const centerX = size / 2
+
+    g.fillStyle(0x1f4a67, 0.26)
+    g.fillEllipse(centerX, 46, 30, 12)
+
+    g.lineStyle(2, 0x17374f, 1)
+    g.fillStyle(0x5ab0df, 1)
+    g.fillRoundedRect(centerX - 10, 24, 20, 18, 7)
+    g.strokeRoundedRect(centerX - 10, 24, 20, 18, 7)
+
+    g.fillStyle(0x17374f, 0.9)
+    g.fillRoundedRect(centerX - 7, 40, 5, 10, 2)
+    g.fillRoundedRect(centerX + 2, 40, 5, 10, 2)
+
+    g.fillStyle(0xffd5ae, 1)
+    g.fillCircle(centerX, 18, 7)
+    g.strokeCircle(centerX, 18, 7)
+
+    g.generateTexture('opponent', size, size)
+    g.destroy()
+  }
+
   private createDebugOverlay(): void {
     const panel = this.add.rectangle(16, 16, 540, 196, 0x0f1b18, 0.76)
     panel.setOrigin(0, 0)
@@ -214,12 +261,126 @@ export class CourtScene extends Phaser.Scene {
     )
     this.shotActive = true
     this.bouncesSinceHit = 0
+    this.aiHasAttemptedThisRally = false
+    this.aiState = 'reposition'
+    this.aiReactionRemainingMs = 0
+    this.aiTargetRefreshRemainingMs = 0
     this.lastShotType = shotType
     this.lastTimingQuality = timingQuality
     this.lastTimingDeltaMs = nowMs - this.lastHitTimestampMs - timingTuning.idealSwingIntervalMs
     this.lastHitTimestampMs = nowMs
     this.ruleState = 'SHOT_LIVE'
     this.ruleDetail = `Waiting first bounce (${shotType}, ${timingQuality})`
+  }
+
+  private updateOpponentAI(deltaMs: number): void {
+    const profile = aiDifficultyTuning[this.aiDifficulty]
+    const homeTarget = new Phaser.Math.Vector2(
+      worldBounds.width / 2 + aiTuning.homeXOffset,
+      worldBounds.height / 2 - aiTuning.homeYOffset,
+    )
+    const ballPosition = this.ball.getPosition()
+    const ballVelocity = this.ball.getVelocity()
+    const incomingToOpponent = this.isBallIncomingToOpponent(ballPosition, ballVelocity)
+
+    if (!this.shotActive || this.aiHasAttemptedThisRally) {
+      this.aiState = 'reposition'
+      this.aiReactionRemainingMs = 0
+      this.aiTargetRefreshRemainingMs = 0
+      this.opponent.moveToward(
+        homeTarget,
+        profile.moveSpeed,
+        aiTuning.moveArriveDistance,
+        aiTuning.moveSnapDistance,
+      )
+      return
+    }
+
+    if (this.aiState === 'reposition') {
+      if (!incomingToOpponent) {
+        this.opponent.moveToward(
+          homeTarget,
+          profile.moveSpeed,
+          aiTuning.moveArriveDistance,
+          aiTuning.moveSnapDistance,
+        )
+        return
+      }
+
+      this.aiState = 'prepare'
+      this.aiReactionRemainingMs = profile.reactionDelayMs
+      this.aiTargetRefreshRemainingMs = 0
+    }
+
+    if (this.aiState === 'prepare') {
+      if (!incomingToOpponent) {
+        this.aiState = 'reposition'
+        return
+      }
+
+      this.aiTargetRefreshRemainingMs -= deltaMs
+      if (this.aiTargetRefreshRemainingMs <= 0) {
+        this.aiPrepareTarget.copy(this.getPredictedInterceptTarget(ballPosition, ballVelocity))
+        this.aiTargetRefreshRemainingMs = aiTuning.prepareTargetRefreshMs
+      }
+
+      this.opponent.moveToward(
+        this.aiPrepareTarget,
+        profile.moveSpeed,
+        aiTuning.moveArriveDistance,
+        aiTuning.moveSnapDistance,
+      )
+
+      const distanceToBall = Phaser.Math.Distance.Between(
+        this.opponent.x,
+        this.opponent.y,
+        ballPosition.x,
+        ballPosition.y,
+      )
+      const hittableNow = distanceToBall <= aiTuning.hitDistanceThreshold && this.ball.getHeight() <= aiTuning.maxHitHeight
+
+      if (!hittableNow) {
+        return
+      }
+
+      this.aiReactionRemainingMs = Math.max(0, this.aiReactionRemainingMs - deltaMs)
+      if (this.aiReactionRemainingMs > 0) {
+        this.opponent.stopMovement()
+        return
+      }
+
+      this.aiState = 'hit'
+    }
+
+    if (this.aiState !== 'hit') {
+      return
+    }
+
+    this.aiHasAttemptedThisRally = true
+    this.aiState = 'reposition'
+
+    if (Math.random() < profile.missChance) {
+      this.shotActive = false
+      this.ruleState = 'AI_MISS'
+      this.ruleDetail = 'Opponent mistimed the ball'
+      return
+    }
+
+    const targetVector = new Phaser.Math.Vector2(this.player.x - this.opponent.x, this.player.y - this.opponent.y)
+    const errorRadians = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-profile.errorDeg, profile.errorDeg))
+    targetVector.normalize().rotate(errorRadians)
+    if (targetVector.y < 0.2) {
+      targetVector.y = 0.2
+      targetVector.normalize()
+    }
+
+    const launchX = this.opponent.x + targetVector.x * 24
+    const launchY = this.opponent.y + targetVector.y * 24
+    this.ball.launch(launchX, launchY, targetVector, 0.96, 0.92, 1, 1)
+    this.bouncesSinceHit = 0
+    this.shotActive = true
+    this.ruleState = 'AI_RETURN'
+    this.ruleDetail = 'Opponent returned ball'
   }
 
   private createAimGuide(): void {
@@ -275,6 +436,19 @@ export class CourtScene extends Phaser.Scene {
     const maxX = centerX + halfOuterW - playerTuning.boundsPadding
     const minY = centerY + playerTuning.netClearance
     const maxY = centerY + halfOuterH - playerTuning.boundsPadding
+
+    return new Phaser.Geom.Rectangle(minX, minY, maxX - minX, maxY - minY)
+  }
+
+  private getOpponentMovementBounds(): Phaser.Geom.Rectangle {
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const halfOuterW = courtDimensions.width / 2
+    const halfOuterH = courtDimensions.height / 2
+    const minX = centerX - halfOuterW + playerTuning.boundsPadding
+    const maxX = centerX + halfOuterW - playerTuning.boundsPadding
+    const minY = centerY - halfOuterH + playerTuning.boundsPadding
+    const maxY = centerY - playerTuning.netClearance
 
     return new Phaser.Geom.Rectangle(minX, minY, maxX - minX, maxY - minY)
   }
@@ -350,6 +524,87 @@ export class CourtScene extends Phaser.Scene {
     const maxY = centerY + halfOuterH
 
     return point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
+  }
+
+  private isBallIncomingToOpponent(
+    ballPosition: Phaser.Math.Vector2,
+    ballVelocity: Phaser.Math.Vector3,
+  ): boolean {
+    if (!this.shotActive) {
+      return false
+    }
+
+    if (ballVelocity.y >= -20) {
+      return false
+    }
+
+    return ballPosition.y <= worldBounds.height / 2 + 120 && ballPosition.y >= this.opponentMovementBounds.top - 24
+  }
+
+  private getPredictedInterceptTarget(
+    ballPosition: Phaser.Math.Vector2,
+    ballVelocity: Phaser.Math.Vector3,
+  ): Phaser.Math.Vector2 {
+    const centerY = worldBounds.height / 2
+    const defendDepthY = this.opponentMovementBounds.top + aiTuning.defendDepthFromTop
+    const stepInDepthY = this.opponentMovementBounds.top + aiTuning.stepInDepthFromTop
+    const maxForwardY = centerY - aiTuning.minNetStandoff
+    const predictedBounce = this.predictNextBouncePoint(ballPosition, ballVelocity, this.ball.getHeight())
+    const shouldStepIn =
+      predictedBounce.y < centerY &&
+      predictedBounce.y > aiTuning.shortBallBounceY &&
+      this.ball.getHeight() < 38
+    const strategicDepthY = shouldStepIn ? stepInDepthY : defendDepthY
+    const interceptY = Phaser.Math.Clamp(
+      strategicDepthY,
+      this.opponentMovementBounds.top + 10,
+      Math.min(this.opponentMovementBounds.bottom - 10, maxForwardY),
+    )
+    let predictedX = ballPosition.x
+
+    if (ballVelocity.y < -1) {
+      const timeToIntercept = (interceptY - ballPosition.y) / ballVelocity.y
+      if (timeToIntercept > 0 && Number.isFinite(timeToIntercept)) {
+        predictedX = ballPosition.x + ballVelocity.x * timeToIntercept
+      } else {
+        predictedX = predictedBounce.x
+      }
+    } else {
+      predictedX = predictedBounce.x
+    }
+
+    const clampedX = Phaser.Math.Clamp(
+      predictedX,
+      this.opponentMovementBounds.left + 10,
+      this.opponentMovementBounds.right - 10,
+    )
+    const clampedY = Phaser.Math.Clamp(
+      interceptY,
+      this.opponentMovementBounds.top + 10,
+      this.opponentMovementBounds.bottom - 10,
+    )
+
+    return new Phaser.Math.Vector2(clampedX, clampedY)
+  }
+
+  private predictNextBouncePoint(
+    position: Phaser.Math.Vector2,
+    velocity: Phaser.Math.Vector3,
+    height: number,
+  ): Phaser.Math.Vector2 {
+    const discriminant = velocity.z * velocity.z + 2 * ballTuning.gravity * height
+    if (discriminant <= 0) {
+      return position.clone()
+    }
+
+    const timeToGround = (velocity.z + Math.sqrt(discriminant)) / ballTuning.gravity
+    if (!Number.isFinite(timeToGround) || timeToGround <= 0) {
+      return position.clone()
+    }
+
+    const bounceX = position.x + velocity.x * timeToGround
+    const bounceY = position.y + velocity.y * timeToGround
+    return new Phaser.Math.Vector2(bounceX, bounceY)
   }
 
   private getTimingQuality(nowMs: number): TimingQuality {
