@@ -7,6 +7,7 @@ import { controlsTuning } from '../config/controlsConfig'
 import { rulesTuning } from '../config/rulesConfig'
 import { aiDifficultyTuning, aiTuning, type AIDifficulty, type AIState } from '../config/aiConfig'
 import { ballTuning } from '../config/ballConfig'
+import { ScoringSystem, type Side } from '../systems/ScoringSystem'
 import {
   type ShotType,
   type TimingQuality,
@@ -20,6 +21,7 @@ export class CourtScene extends Phaser.Scene {
   private opponent!: Opponent
   private ball!: Ball
   private debugText!: Phaser.GameObjects.Text
+  private scoreText!: Phaser.GameObjects.Text
   private aimGuide!: Phaser.GameObjects.Graphics
   private hitFlashRemainingMs = 0
   private playerMovementBounds!: Phaser.Geom.Rectangle
@@ -38,6 +40,8 @@ export class CourtScene extends Phaser.Scene {
   private aiHasAttemptedThisRally = false
   private aiTargetRefreshRemainingMs = 0
   private readonly aiPrepareTarget = new Phaser.Math.Vector2()
+  private readonly scoring = new ScoringSystem()
+  private rallyLastHitter: Side = 'player'
 
   constructor() {
     super('CourtScene')
@@ -61,6 +65,7 @@ export class CourtScene extends Phaser.Scene {
     this.cameras.main.setDeadzone(80, 80)
 
     this.createDebugOverlay()
+    this.createScoreboardOverlay()
     this.createAimGuide()
     this.lastHitTimestampMs = this.time.now - timingTuning.idealSwingIntervalMs
   }
@@ -89,6 +94,7 @@ export class CourtScene extends Phaser.Scene {
       `RuleDetail: ${this.ruleDetail}`,
       `AI: ${this.aiState} (${this.aiDifficulty}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
     ])
+    this.updateScoreboardText()
   }
 
   private drawCourt(): void {
@@ -226,6 +232,22 @@ export class CourtScene extends Phaser.Scene {
       .setScrollFactor(0)
   }
 
+  private createScoreboardOverlay(): void {
+    const panel = this.add.rectangle(worldBounds.width / 2, 28, 320, 46, 0x0f1b18, 0.78)
+    panel.setOrigin(0.5, 0)
+    panel.setStrokeStyle(2, 0x2a4e45, 1)
+    panel.setScrollFactor(0)
+
+    this.scoreText = this.add
+      .text(worldBounds.width / 2, 36, '', {
+        fontFamily: 'monospace',
+        fontSize: '15px',
+        color: courtPalette.debugText,
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+  }
+
   private updateBallFromHitInput(): void {
     if (!this.player.wasHitTriggeredThisFrame()) {
       return
@@ -262,6 +284,7 @@ export class CourtScene extends Phaser.Scene {
     this.shotActive = true
     this.bouncesSinceHit = 0
     this.aiHasAttemptedThisRally = false
+    this.rallyLastHitter = 'player'
     this.aiState = 'reposition'
     this.aiReactionRemainingMs = 0
     this.aiTargetRefreshRemainingMs = 0
@@ -360,9 +383,9 @@ export class CourtScene extends Phaser.Scene {
     this.aiState = 'reposition'
 
     if (Math.random() < profile.missChance) {
-      this.shotActive = false
       this.ruleState = 'AI_MISS'
       this.ruleDetail = 'Opponent mistimed the ball'
+      this.awardRallyTo('player')
       return
     }
 
@@ -379,6 +402,7 @@ export class CourtScene extends Phaser.Scene {
     this.ball.launch(launchX, launchY, targetVector, 0.96, 0.92, 1, 1)
     this.bouncesSinceHit = 0
     this.shotActive = true
+    this.rallyLastHitter = 'opponent'
     this.ruleState = 'AI_RETURN'
     this.ruleDetail = 'Opponent returned ball'
   }
@@ -473,9 +497,9 @@ export class CourtScene extends Phaser.Scene {
       return
     }
 
-    this.shotActive = false
     this.ruleState = 'NET_TOUCH'
     this.ruleDetail = 'Ball contacted net'
+    this.awardRallyTo(this.otherSide(this.rallyLastHitter))
   }
 
   private resolveBounceRules(): void {
@@ -489,9 +513,9 @@ export class CourtScene extends Phaser.Scene {
     const onOpponentHalf = bouncePoint.y < worldBounds.height / 2
 
     if (!inBounds) {
-      this.shotActive = false
       this.ruleState = 'OUT'
       this.ruleDetail = `Bounce out at (${bouncePoint.x.toFixed(0)}, ${bouncePoint.y.toFixed(0)})`
+      this.awardRallyTo(this.otherSide(this.rallyLastHitter))
       return
     }
 
@@ -500,16 +524,16 @@ export class CourtScene extends Phaser.Scene {
         this.ruleState = 'LEGAL_BOUNCE'
         this.ruleDetail = 'First bounce on opponent half'
       } else {
-        this.shotActive = false
         this.ruleState = 'FAULT'
         this.ruleDetail = 'First bounce on player half'
+        this.awardRallyTo(this.otherSide(this.rallyLastHitter))
       }
       return
     }
 
-    this.shotActive = false
     this.ruleState = 'DOUBLE_BOUNCE'
     this.ruleDetail = 'Rally ended on second bounce'
+    this.awardRallyTo(this.rallyLastHitter)
   }
 
   private isInsideSinglesCourt(point: Phaser.Math.Vector2): boolean {
@@ -634,5 +658,31 @@ export class CourtScene extends Phaser.Scene {
     }
 
     return Phaser.Math.Clamp(deltaFromPerfect / timingTuning.lateMaxPenaltyMs, 0.2, 1)
+  }
+
+  private otherSide(side: Side): Side {
+    return side === 'player' ? 'opponent' : 'player'
+  }
+
+  private awardRallyTo(side: Side): void {
+    this.shotActive = false
+    this.aiHasAttemptedThisRally = false
+    this.aiState = 'reposition'
+    this.bouncesSinceHit = 0
+    this.scoring.awardPoint(side)
+  }
+
+  private updateScoreboardText(): void {
+    const winner = this.scoring.getSetWinner()
+    if (winner) {
+      this.scoreText.setText(
+        `Set ${this.scoring.getSetScoreDisplay()} | Winner: ${winner === 'player' ? 'Player' : 'Opponent'}`,
+      )
+      return
+    }
+
+    this.scoreText.setText(
+      `Games ${this.scoring.getSetScoreDisplay()} | Points ${this.scoring.getGameScoreDisplay()}`,
+    )
   }
 }
