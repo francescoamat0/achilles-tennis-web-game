@@ -57,7 +57,9 @@ export class CourtScene extends Phaser.Scene {
   private aiDifficulty: AIDifficulty = aiTuning.defaultDifficulty
   private aiReactionRemainingMs = 0
   private aiTargetRefreshRemainingMs = 0
+  private aiPrepareArmed = false
   private readonly aiPrepareTarget = new Phaser.Math.Vector2()
+  private pendingPlayerSwingMs = 0
 
   private readonly scoring = new ScoringSystem()
 
@@ -78,8 +80,8 @@ export class CourtScene extends Phaser.Scene {
     this.opponent = new Opponent(this, worldBounds.width / 2, worldBounds.height / 2 - aiTuning.homeYOffset)
     this.ball = new Ball(this, worldBounds.width / 2, worldBounds.height - 250)
 
-    this.cameras.main.startFollow(this.player, true, 0.08, 0.08)
-    this.cameras.main.setDeadzone(80, 80)
+    this.cameras.main.setBounds(0, 0, worldBounds.width, worldBounds.height)
+    this.cameras.main.setScroll(0, 0)
 
     this.createDebugOverlay()
     this.createScoreboardOverlay()
@@ -311,19 +313,30 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private handlePlayerHitInput(): void {
-    if (!this.player.wasHitTriggeredThisFrame()) {
+    const justPressed = this.player.wasHitTriggeredThisFrame()
+    if (justPressed) {
+      this.pendingPlayerSwingMs = 180
+    } else {
+      this.pendingPlayerSwingMs = Math.max(0, this.pendingPlayerSwingMs - this.game.loop.delta)
+    }
+
+    if (this.pendingPlayerSwingMs <= 0) {
       return
     }
 
     if (this.expectedHitter !== 'player') {
-      this.ruleState = 'TURN_WAIT'
-      this.ruleDetail = 'Wait for incoming ball'
+      if (justPressed) {
+        this.ruleState = 'TURN_WAIT'
+        this.ruleDetail = 'Wait for incoming ball'
+      }
       return
     }
 
     if (!this.canSideHitBall('player')) {
-      this.ruleState = 'NO_CONTACT'
-      this.ruleDetail = 'Ball not in strike zone'
+      if (justPressed) {
+        this.ruleState = 'NO_CONTACT'
+        this.ruleDetail = 'Ball not in strike zone'
+      }
       return
     }
 
@@ -340,6 +353,7 @@ export class CourtScene extends Phaser.Scene {
     }
 
     this.executeStrike('player', direction, shotType, timing, isServe, 0)
+    this.pendingPlayerSwingMs = 0
   }
 
   private updateOpponentAI(deltaMs: number): void {
@@ -353,6 +367,7 @@ export class CourtScene extends Phaser.Scene {
       this.aiState = 'reposition'
       this.aiReactionRemainingMs = 0
       this.aiTargetRefreshRemainingMs = 0
+      this.aiPrepareArmed = false
       this.opponent.moveToward(
         homeTarget,
         profile.moveSpeed,
@@ -372,12 +387,17 @@ export class CourtScene extends Phaser.Scene {
         aiTuning.moveSnapDistance,
       )
 
-      if (!this.canSideHitBall('opponent')) {
+      if (!this.aiPrepareArmed) {
+        this.aiPrepareArmed = true
         this.aiReactionRemainingMs = profile.reactionDelayMs
-        return
       }
 
       this.aiReactionRemainingMs = Math.max(0, this.aiReactionRemainingMs - deltaMs)
+
+      if (!this.canSideHitBall('opponent')) {
+        return
+      }
+
       if (this.aiReactionRemainingMs > 0) {
         return
       }
@@ -385,6 +405,7 @@ export class CourtScene extends Phaser.Scene {
       const target = this.getServeTargetPoint('opponent', this.serveIsDeuceCourt)
       const direction = new Phaser.Math.Vector2(target.x - this.opponent.x, target.y - this.opponent.y).normalize()
       this.executeStrike('opponent', direction, this.pickAIShotType(), { quality: 'perfect', severity: 0, delta: 0 }, true, profile.errorDeg * 0.35)
+      this.aiPrepareArmed = false
       return
     }
 
@@ -395,7 +416,8 @@ export class CourtScene extends Phaser.Scene {
     this.aiState = 'prepare'
     if (!incomingToOpponent) {
       this.aiState = 'reposition'
-      this.aiReactionRemainingMs = profile.reactionDelayMs
+      this.aiReactionRemainingMs = 0
+      this.aiPrepareArmed = false
       this.opponent.moveToward(
         homeTarget,
         profile.moveSpeed,
@@ -403,6 +425,11 @@ export class CourtScene extends Phaser.Scene {
         aiTuning.moveSnapDistance,
       )
       return
+    }
+
+    if (!this.aiPrepareArmed) {
+      this.aiPrepareArmed = true
+      this.aiReactionRemainingMs = profile.reactionDelayMs
     }
 
     this.aiTargetRefreshRemainingMs -= deltaMs
@@ -418,12 +445,12 @@ export class CourtScene extends Phaser.Scene {
       aiTuning.moveSnapDistance,
     )
 
+    this.aiReactionRemainingMs = Math.max(0, this.aiReactionRemainingMs - deltaMs)
+
     if (!this.canSideHitBall('opponent')) {
-      this.aiReactionRemainingMs = profile.reactionDelayMs
       return
     }
 
-    this.aiReactionRemainingMs = Math.max(0, this.aiReactionRemainingMs - deltaMs)
     if (this.aiReactionRemainingMs > 0) {
       return
     }
@@ -437,6 +464,7 @@ export class CourtScene extends Phaser.Scene {
     const targetVector = new Phaser.Math.Vector2(this.player.x - this.opponent.x, this.player.y - this.opponent.y).normalize()
     const timing = this.evaluateTimingForSide('opponent')
     this.executeStrike('opponent', targetVector, this.pickAIShotType(), timing, false, profile.errorDeg)
+    this.aiPrepareArmed = false
   }
 
   private executeStrike(
@@ -640,6 +668,7 @@ export class CourtScene extends Phaser.Scene {
 
     this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
     this.aiTargetRefreshRemainingMs = 0
+    this.aiPrepareArmed = false
     this.aiState = 'reposition'
   }
 

@@ -2,13 +2,13 @@ export type MatchPhase = 'pre_serve' | 'rally' | 'between_points'
 
 export const matchTuning = {
   betweenPointsDelayMs: 900,
-  strikeDistance: 54,
-  strikeMaxHeight: 74,
+  strikeDistance: 84,
+  strikeMaxHeight: 96,
   strikeHeightPreference: 34,
-  timingHeightTolerance: 18,
-  timingDepthTolerance: 24,
+  timingHeightTolerance: 24,
+  timingDepthTolerance: 36,
   serveLateralOffset: 116,
-  serveBaselineOffset: 48,
+  serveBaselineOffset: 30,
   serveTargetInsetX: 42,
   serveTargetInsetY: 22,
   servePowerMultiplier: 1.2,
