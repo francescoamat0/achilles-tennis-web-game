@@ -3,6 +3,7 @@ import { Player } from '../entities/Player'
 import { Ball } from '../entities/Ball'
 import { courtDimensions, courtPalette, playerTuning, worldBounds } from '../config/gameConfig'
 import { controlsTuning } from '../config/controlsConfig'
+import { rulesTuning } from '../config/rulesConfig'
 
 export class CourtScene extends Phaser.Scene {
   private player!: Player
@@ -11,6 +12,10 @@ export class CourtScene extends Phaser.Scene {
   private aimGuide!: Phaser.GameObjects.Graphics
   private hitFlashRemainingMs = 0
   private playerMovementBounds!: Phaser.Geom.Rectangle
+  private shotActive = false
+  private bouncesSinceHit = 0
+  private ruleState = 'IDLE'
+  private ruleDetail = 'Press click/space to hit'
 
   constructor() {
     super('CourtScene')
@@ -37,6 +42,8 @@ export class CourtScene extends Phaser.Scene {
     this.player.update(delta)
     this.updateBallFromHitInput()
     this.ball.update(delta)
+    this.resolveNetCollisionAndRules()
+    this.resolveBounceRules()
     this.drawAimGuide()
     this.updateHitFlash(delta)
     const ballPosition = this.ball.getPosition()
@@ -49,6 +56,8 @@ export class CourtScene extends Phaser.Scene {
       `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
       `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)})`,
       `BallSpeed: ${this.ball.getSpeed2D().toFixed(1)} bounces=${this.ball.getBounceCount()}`,
+      `Rule: ${this.ruleState}`,
+      `RuleDetail: ${this.ruleDetail}`,
     ])
   }
 
@@ -143,7 +152,7 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createDebugOverlay(): void {
-    const panel = this.add.rectangle(16, 16, 520, 156, 0x0f1b18, 0.76)
+    const panel = this.add.rectangle(16, 16, 540, 196, 0x0f1b18, 0.76)
     panel.setOrigin(0, 0)
     panel.setStrokeStyle(2, 0x2a4e45, 1)
     panel.setScrollFactor(0)
@@ -170,6 +179,10 @@ export class CourtScene extends Phaser.Scene {
     const launchX = this.player.x + aimDirection.x * 24
     const launchY = this.player.y + aimDirection.y * 24
     this.ball.launch(launchX, launchY, aimDirection)
+    this.shotActive = true
+    this.bouncesSinceHit = 0
+    this.ruleState = 'SHOT_LIVE'
+    this.ruleDetail = 'Waiting first bounce'
   }
 
   private createAimGuide(): void {
@@ -227,5 +240,78 @@ export class CourtScene extends Phaser.Scene {
     const maxY = centerY + halfOuterH - playerTuning.boundsPadding
 
     return new Phaser.Geom.Rectangle(minX, minY, maxX - minX, maxY - minY)
+  }
+
+  private resolveNetCollisionAndRules(): void {
+    if (!this.shotActive) {
+      return
+    }
+
+    const netY = worldBounds.height / 2
+    const didHitNet = this.ball.resolveNetCollision(
+      netY,
+      rulesTuning.netHalfThickness,
+      rulesTuning.netHeight,
+      rulesTuning.netBounceDampingX,
+      rulesTuning.netBounceDampingY,
+      rulesTuning.netBounceDampingZ,
+      rulesTuning.minNetPopHeight,
+    )
+
+    if (!didHitNet) {
+      return
+    }
+
+    this.shotActive = false
+    this.ruleState = 'NET_TOUCH'
+    this.ruleDetail = 'Ball contacted net'
+  }
+
+  private resolveBounceRules(): void {
+    if (!this.shotActive || !this.ball.didBounceThisFrame()) {
+      return
+    }
+
+    this.bouncesSinceHit += 1
+    const bouncePoint = this.ball.getLastBouncePosition()
+    const inBounds = this.isInsideSinglesCourt(bouncePoint)
+    const onOpponentHalf = bouncePoint.y < worldBounds.height / 2
+
+    if (!inBounds) {
+      this.shotActive = false
+      this.ruleState = 'OUT'
+      this.ruleDetail = `Bounce out at (${bouncePoint.x.toFixed(0)}, ${bouncePoint.y.toFixed(0)})`
+      return
+    }
+
+    if (this.bouncesSinceHit === 1) {
+      if (onOpponentHalf) {
+        this.ruleState = 'LEGAL_BOUNCE'
+        this.ruleDetail = 'First bounce on opponent half'
+      } else {
+        this.shotActive = false
+        this.ruleState = 'FAULT'
+        this.ruleDetail = 'First bounce on player half'
+      }
+      return
+    }
+
+    this.shotActive = false
+    this.ruleState = 'DOUBLE_BOUNCE'
+    this.ruleDetail = 'Rally ended on second bounce'
+  }
+
+  private isInsideSinglesCourt(point: Phaser.Math.Vector2): boolean {
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const halfOuterH = courtDimensions.height / 2
+    const halfSinglesW = courtDimensions.singlesWidth / 2
+
+    const minX = centerX - halfSinglesW
+    const maxX = centerX + halfSinglesW
+    const minY = centerY - halfOuterH
+    const maxY = centerY + halfOuterH
+
+    return point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
   }
 }

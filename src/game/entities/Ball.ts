@@ -7,11 +7,16 @@ export class Ball {
   private readonly shadowVisual: Phaser.GameObjects.Ellipse
   private readonly velocity = new Phaser.Math.Vector3(0, 0, 0)
   private readonly position = new Phaser.Math.Vector2(0, 0)
+  private readonly previousPosition = new Phaser.Math.Vector2(0, 0)
+  private readonly lastBouncePosition = new Phaser.Math.Vector2(0, 0)
   private height = 0
+  private previousHeight = 0
   private bounceCount = 0
+  private bouncedThisFrame = false
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     this.position.set(x, y)
+    this.previousPosition.set(x, y)
 
     this.shadowVisual = scene.add.ellipse(
       x,
@@ -28,7 +33,10 @@ export class Ball {
 
   public launch(originX: number, originY: number, direction: Phaser.Math.Vector2): void {
     this.position.set(originX, originY)
+    this.previousPosition.set(originX, originY)
     this.height = 18
+    this.previousHeight = this.height
+    this.bouncedThisFrame = false
     this.velocity.set(
       direction.x * ballTuning.launchSpeed,
       direction.y * ballTuning.launchSpeed,
@@ -39,22 +47,30 @@ export class Ball {
 
   public update(deltaMs: number): void {
     const deltaSeconds = deltaMs / 1000
+    this.previousPosition.copy(this.position)
+    this.previousHeight = this.height
+    this.bouncedThisFrame = false
 
     this.velocity.z -= ballTuning.gravity * deltaSeconds
     this.position.x += this.velocity.x * deltaSeconds
     this.position.y += this.velocity.y * deltaSeconds
     this.height += this.velocity.z * deltaSeconds
 
-    if (this.height <= 0) {
+    const touchedGround = this.height <= 0 && this.previousHeight > 0
+    if (touchedGround) {
       this.height = 0
+      this.bouncedThisFrame = true
+      this.lastBouncePosition.copy(this.position)
+      this.bounceCount += 1
       if (Math.abs(this.velocity.z) <= ballTuning.minBounceVerticalSpeed) {
         this.velocity.z = 0
       } else {
         this.velocity.z = -this.velocity.z * ballTuning.bounceDamping
-        this.bounceCount += 1
       }
       this.velocity.x *= ballTuning.groundDrag
       this.velocity.y *= ballTuning.groundDrag
+    } else if (this.height < 0) {
+      this.height = 0
     }
 
     this.resolveWorldBounds()
@@ -65,8 +81,16 @@ export class Ball {
     return this.position.clone()
   }
 
+  public getPreviousPosition(): Phaser.Math.Vector2 {
+    return this.previousPosition.clone()
+  }
+
   public getHeight(): number {
     return this.height
+  }
+
+  public getPreviousHeight(): number {
+    return this.previousHeight
   }
 
   public getVelocity(): Phaser.Math.Vector3 {
@@ -79,6 +103,51 @@ export class Ball {
 
   public getBounceCount(): number {
     return this.bounceCount
+  }
+
+  public didBounceThisFrame(): boolean {
+    return this.bouncedThisFrame
+  }
+
+  public getLastBouncePosition(): Phaser.Math.Vector2 {
+    return this.lastBouncePosition.clone()
+  }
+
+  public resolveNetCollision(
+    netY: number,
+    netHalfThickness: number,
+    netHeight: number,
+    bounceDampingX: number,
+    bounceDampingY: number,
+    bounceDampingZ: number,
+    minNetPopHeight: number,
+  ): boolean {
+    const segmentTop = Math.min(this.previousPosition.y, this.position.y)
+    const segmentBottom = Math.max(this.previousPosition.y, this.position.y)
+    const intersectsNetBand = segmentBottom >= netY - netHalfThickness && segmentTop <= netY + netHalfThickness
+    const lowEnoughForNet = Math.max(this.previousHeight, this.height) <= netHeight
+
+    if (!intersectsNetBand || !lowEnoughForNet) {
+      return false
+    }
+
+    const movingTowardTop = this.velocity.y < 0
+    if (movingTowardTop) {
+      this.position.y = netY + netHalfThickness + ballTuning.radius
+    } else {
+      this.position.y = netY - netHalfThickness - ballTuning.radius
+    }
+
+    this.velocity.y *= -bounceDampingY
+    this.velocity.x *= bounceDampingX
+    this.velocity.z *= bounceDampingZ
+    if (this.velocity.z < minNetPopHeight) {
+      this.velocity.z = minNetPopHeight
+    }
+
+    this.height = Math.max(0, this.height * 0.75)
+    this.syncVisuals()
+    return true
   }
 
   private resolveWorldBounds(): void {
