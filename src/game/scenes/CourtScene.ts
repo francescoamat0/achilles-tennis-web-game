@@ -4,6 +4,13 @@ import { Ball } from '../entities/Ball'
 import { courtDimensions, courtPalette, playerTuning, worldBounds } from '../config/gameConfig'
 import { controlsTuning } from '../config/controlsConfig'
 import { rulesTuning } from '../config/rulesConfig'
+import {
+  type ShotType,
+  type TimingQuality,
+  shotTypeTuning,
+  timingQualityTuning,
+  timingTuning,
+} from '../config/shotConfig'
 
 export class CourtScene extends Phaser.Scene {
   private player!: Player
@@ -16,6 +23,10 @@ export class CourtScene extends Phaser.Scene {
   private bouncesSinceHit = 0
   private ruleState = 'IDLE'
   private ruleDetail = 'Press click/space to hit'
+  private lastTimingQuality: TimingQuality = 'perfect'
+  private lastTimingDeltaMs = 0
+  private lastShotType: ShotType = 'flat'
+  private lastHitTimestampMs = 0
 
   constructor() {
     super('CourtScene')
@@ -36,6 +47,7 @@ export class CourtScene extends Phaser.Scene {
 
     this.createDebugOverlay()
     this.createAimGuide()
+    this.lastHitTimestampMs = this.time.now - timingTuning.idealSwingIntervalMs
   }
 
   public update(_: number, delta: number): void {
@@ -53,6 +65,7 @@ export class CourtScene extends Phaser.Scene {
       `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)})`,
       `Aim: ${this.player.getAimAngleDegrees().toFixed(1)} deg`,
       `Hit: ${this.getHitStateText()}`,
+      `Shot: ${this.lastShotType} timing=${this.lastTimingQuality} (${this.lastTimingDeltaMs.toFixed(0)}ms)`,
       `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
       `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)})`,
       `BallSpeed: ${this.ball.getSpeed2D().toFixed(1)} bounces=${this.ball.getBounceCount()}`,
@@ -171,18 +184,42 @@ export class CourtScene extends Phaser.Scene {
       return
     }
 
-    const aimDirection = this.player.getAimDirection()
-    if (aimDirection.y > -0.2) {
-      aimDirection.y = -0.2
-      aimDirection.normalize()
+    const nowMs = this.time.now
+    const shotType = this.player.getSelectedShotType()
+    const timingQuality = this.getTimingQuality(nowMs)
+    const shotTimingSeverity = this.getTimingSeverity(nowMs, timingQuality)
+    const timingProfile = timingQualityTuning[timingQuality]
+    const shotProfile = shotTypeTuning[shotType]
+
+    const powerMultiplier = Phaser.Math.Linear(1, timingProfile.powerMultiplier, shotTimingSeverity)
+    const timingVerticalMultiplier = Phaser.Math.Linear(1, timingProfile.verticalMultiplier, shotTimingSeverity)
+    const jitterDegrees = Phaser.Math.Linear(0.8, timingProfile.accuracyJitterDeg, shotTimingSeverity)
+    const jitterRadians = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-jitterDegrees, jitterDegrees))
+
+    const launchDirection = this.player.getAimDirection().clone().rotate(jitterRadians)
+    if (launchDirection.y > -0.15) {
+      launchDirection.y = -0.15
+      launchDirection.normalize()
     }
-    const launchX = this.player.x + aimDirection.x * 24
-    const launchY = this.player.y + aimDirection.y * 24
-    this.ball.launch(launchX, launchY, aimDirection)
+    const launchX = this.player.x + launchDirection.x * 24
+    const launchY = this.player.y + launchDirection.y * 24
+    this.ball.launch(
+      launchX,
+      launchY,
+      launchDirection,
+      shotProfile.speedMultiplier * powerMultiplier,
+      shotProfile.verticalMultiplier * timingVerticalMultiplier,
+      shotProfile.bounceMultiplier,
+      shotProfile.dragMultiplier,
+    )
     this.shotActive = true
     this.bouncesSinceHit = 0
+    this.lastShotType = shotType
+    this.lastTimingQuality = timingQuality
+    this.lastTimingDeltaMs = nowMs - this.lastHitTimestampMs - timingTuning.idealSwingIntervalMs
+    this.lastHitTimestampMs = nowMs
     this.ruleState = 'SHOT_LIVE'
-    this.ruleDetail = 'Waiting first bounce'
+    this.ruleDetail = `Waiting first bounce (${shotType}, ${timingQuality})`
   }
 
   private createAimGuide(): void {
@@ -313,5 +350,34 @@ export class CourtScene extends Phaser.Scene {
     const maxY = centerY + halfOuterH
 
     return point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
+  }
+
+  private getTimingQuality(nowMs: number): TimingQuality {
+    const intervalMs = nowMs - this.lastHitTimestampMs
+    const deltaMs = intervalMs - timingTuning.idealSwingIntervalMs
+
+    if (Math.abs(deltaMs) <= timingTuning.perfectWindowMs) {
+      return 'perfect'
+    }
+
+    return deltaMs < 0 ? 'early' : 'late'
+  }
+
+  private getTimingSeverity(nowMs: number, timingQuality: TimingQuality): number {
+    if (timingQuality === 'perfect') {
+      return 0
+    }
+
+    const intervalMs = nowMs - this.lastHitTimestampMs
+    const deltaFromPerfect = Math.max(
+      0,
+      Math.abs(intervalMs - timingTuning.idealSwingIntervalMs) - timingTuning.perfectWindowMs,
+    )
+
+    if (timingQuality === 'early') {
+      return Phaser.Math.Clamp(deltaFromPerfect / timingTuning.earlyMaxPenaltyMs, 0.2, 1)
+    }
+
+    return Phaser.Math.Clamp(deltaFromPerfect / timingTuning.lateMaxPenaltyMs, 0.2, 1)
   }
 }

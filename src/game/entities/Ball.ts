@@ -13,6 +13,8 @@ export class Ball {
   private previousHeight = 0
   private bounceCount = 0
   private bouncedThisFrame = false
+  private bounceMultiplier = 1
+  private dragMultiplier = 1
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     this.position.set(x, y)
@@ -31,16 +33,26 @@ export class Ball {
     this.syncVisuals()
   }
 
-  public launch(originX: number, originY: number, direction: Phaser.Math.Vector2): void {
+  public launch(
+    originX: number,
+    originY: number,
+    direction: Phaser.Math.Vector2,
+    speedMultiplier = 1,
+    verticalMultiplier = 1,
+    bounceMultiplier = 1,
+    dragMultiplier = 1,
+  ): void {
     this.position.set(originX, originY)
     this.previousPosition.set(originX, originY)
     this.height = 18
     this.previousHeight = this.height
     this.bouncedThisFrame = false
+    this.bounceMultiplier = bounceMultiplier
+    this.dragMultiplier = dragMultiplier
     this.velocity.set(
-      direction.x * ballTuning.launchSpeed,
-      direction.y * ballTuning.launchSpeed,
-      ballTuning.launchVerticalSpeed,
+      direction.x * ballTuning.launchSpeed * speedMultiplier,
+      direction.y * ballTuning.launchSpeed * speedMultiplier,
+      ballTuning.launchVerticalSpeed * verticalMultiplier,
     )
     this.syncVisuals()
   }
@@ -65,10 +77,10 @@ export class Ball {
       if (Math.abs(this.velocity.z) <= ballTuning.minBounceVerticalSpeed) {
         this.velocity.z = 0
       } else {
-        this.velocity.z = -this.velocity.z * ballTuning.bounceDamping
+        this.velocity.z = -this.velocity.z * ballTuning.bounceDamping * this.bounceMultiplier
       }
-      this.velocity.x *= ballTuning.groundDrag
-      this.velocity.y *= ballTuning.groundDrag
+      this.velocity.x *= ballTuning.groundDrag * this.dragMultiplier
+      this.velocity.y *= ballTuning.groundDrag * this.dragMultiplier
     } else if (this.height < 0) {
       this.height = 0
     }

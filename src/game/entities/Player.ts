@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { playerTuning } from '../config/gameConfig'
 import { controlsTuning } from '../config/controlsConfig'
+import { type ShotType } from '../config/shotConfig'
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
   private readonly movementKeys: {
@@ -16,6 +17,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private hitTriggeredThisFrame = false
   private wasPointerDown = false
   private movementBounds: Phaser.Geom.Rectangle | null = null
+  private selectedShotType: ShotType = 'flat'
+  private readonly shotTypeKeys: {
+    one: Phaser.Input.Keyboard.Key
+    two: Phaser.Input.Keyboard.Key
+    three: Phaser.Input.Keyboard.Key
+  }
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, 'player')
@@ -37,6 +44,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       D: Phaser.Input.Keyboard.Key
     }
     this.hitKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE)
+    this.shotTypeKeys = {
+      one: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ONE),
+      two: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.TWO),
+      three: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.THREE),
+    }
   }
 
   public update(deltaMs: number): void {
@@ -68,6 +80,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.hitCooldownRemainingMs = controlsTuning.hitCooldownMs
     }
 
+    if (Phaser.Input.Keyboard.JustDown(this.shotTypeKeys.one)) {
+      this.selectedShotType = 'flat'
+    } else if (Phaser.Input.Keyboard.JustDown(this.shotTypeKeys.two)) {
+      this.selectedShotType = 'topspin'
+    } else if (Phaser.Input.Keyboard.JustDown(this.shotTypeKeys.three)) {
+      this.selectedShotType = 'slice'
+    }
+
     this.hitDurationRemainingMs = Math.max(0, this.hitDurationRemainingMs - deltaMs)
     this.hitCooldownRemainingMs = Math.max(0, this.hitCooldownRemainingMs - deltaMs)
     this.applyMovementBounds()
@@ -96,6 +116,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public setMovementBounds(bounds: Phaser.Geom.Rectangle): void {
     this.movementBounds = bounds
     this.applyMovementBounds()
+  }
+
+  public getSelectedShotType(): ShotType {
+    return this.selectedShotType
   }
 
   private updateAimDirection(): void {
