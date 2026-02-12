@@ -321,15 +321,19 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createDebugOverlay(): void {
-    const panel = this.add.rectangle(16, worldBounds.height - 178, 610, 162, 0x0f1b18, 0.76)
+    const panelWidth = 470
+    const panelHeight = 162
+    const panelX = worldBounds.width - panelWidth - 16
+    const panelY = 14
+    const panel = this.add.rectangle(panelX, panelY, panelWidth, panelHeight, 0x0f1b18, 0.76)
     panel.setOrigin(0, 0)
     panel.setStrokeStyle(2, 0x2a4e45, 1)
     panel.setScrollFactor(0)
 
     this.debugText = this.add
-      .text(24, worldBounds.height - 170, '', {
+      .text(panelX + 8, panelY + 8, '', {
         fontFamily: 'monospace',
-        fontSize: '13px',
+        fontSize: '12px',
         color: courtPalette.debugText,
       })
       .setScrollFactor(0)
