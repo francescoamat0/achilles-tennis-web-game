@@ -14,6 +14,10 @@ export const aiTuning = {
   stepInDepthFromTop: 132,
   shortBallBounceY: 246,
   minNetStandoff: 88,
+  serveErrorMultiplierFirst: 0.12,
+  serveErrorMultiplierSecond: 0.05,
+  servePowerMultiplierFirst: 1.03,
+  servePowerMultiplierSecond: 0.92,
 } as const
 
 export const aiDifficultyTuning: Record<

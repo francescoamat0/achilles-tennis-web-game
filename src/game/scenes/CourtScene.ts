@@ -48,6 +48,7 @@ export class CourtScene extends Phaser.Scene {
   private shotActive = false
   private currentShotIsServe = true
   private currentShotBounceCount = 0
+  private serveAttempt: 1 | 2 = 1
   private pendingPointResetMs = 0
 
   private ruleState = 'INIT'
@@ -132,6 +133,75 @@ export class CourtScene extends Phaser.Scene {
     const halfOuterH = height / 2
     const halfSinglesW = singlesWidth / 2
 
+    g.fillStyle(courtPalette.arenaDark, 1)
+    g.fillRect(0, 0, worldBounds.width, worldBounds.height)
+    g.fillStyle(courtPalette.arenaMid, 0.9)
+    g.fillRoundedRect(
+      centerX - halfOuterW - 170,
+      centerY - halfOuterH - 112,
+      width + 340,
+      height + 224,
+      42,
+    )
+    g.fillStyle(courtPalette.arenaGlow, 0.28)
+    g.fillRoundedRect(
+      centerX - halfOuterW - 120,
+      centerY - halfOuterH - 74,
+      width + 240,
+      height + 148,
+      36,
+    )
+
+    g.fillStyle(0x081a4a, 0.96)
+    g.fillPoints(
+      [
+        new Phaser.Geom.Point(0, 88),
+        new Phaser.Geom.Point(centerX - halfOuterW - 106, centerY - halfOuterH + 36),
+        new Phaser.Geom.Point(centerX - halfOuterW - 106, centerY + halfOuterH - 36),
+        new Phaser.Geom.Point(0, worldBounds.height - 88),
+      ],
+      true,
+    )
+    g.fillPoints(
+      [
+        new Phaser.Geom.Point(worldBounds.width, 88),
+        new Phaser.Geom.Point(centerX + halfOuterW + 106, centerY - halfOuterH + 36),
+        new Phaser.Geom.Point(centerX + halfOuterW + 106, centerY + halfOuterH - 36),
+        new Phaser.Geom.Point(worldBounds.width, worldBounds.height - 88),
+      ],
+      true,
+    )
+
+    g.fillStyle(0x08153d, 0.95)
+    g.fillRoundedRect(centerX - halfOuterW - 132, centerY - halfOuterH - 96, width + 264, 64, 16)
+
+    this.add
+      .text(centerX, centerY - halfOuterH - 82, 'TORINO FINALS NIGHT', {
+        fontFamily: 'monospace',
+        fontSize: '20px',
+        color: '#dbe8ff',
+      })
+      .setOrigin(0.5, 0)
+      .setAlpha(0.94)
+
+    this.add
+      .text(centerX, centerY - 14, 'TORINO', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        color: '#d6e6ff',
+      })
+      .setOrigin(0.5, 0.5)
+      .setAlpha(0.34)
+
+    this.add
+      .text(centerX, centerY + halfOuterH - 20, 'TORINO', {
+        fontFamily: 'monospace',
+        fontSize: '26px',
+        color: '#e4edff',
+      })
+      .setOrigin(0.5, 0.5)
+      .setAlpha(0.72)
+
     g.fillStyle(courtPalette.courtOuter, 1)
     g.fillRoundedRect(centerX - halfOuterW, centerY - halfOuterH, width, height, 20)
 
@@ -176,7 +246,7 @@ export class CourtScene extends Phaser.Scene {
     g.lineStyle(1, courtPalette.netPost, 0.35)
     g.lineBetween(netLeft, netY, netLeft + netWidth, netY)
 
-    this.add.rectangle(centerX, centerY + 10, width + 10, 22, 0x20322d, 0.16).setDepth(-1)
+    this.add.rectangle(centerX, centerY + 10, width + 10, 22, 0x0e1730, 0.22).setDepth(-1)
   }
 
   private createPlayerTexture(): void {
@@ -285,7 +355,7 @@ export class CourtScene extends Phaser.Scene {
     const ballVelocity = this.ball.getVelocity()
     this.debugText.setText([
       `FPS: ${Math.round(this.game.loop.actualFps)}`,
-      `Phase: ${this.matchPhase} server=${this.serverSide} expected=${this.expectedHitter}`,
+      `Phase: ${this.matchPhase} server=${this.serverSide}(${this.getServeAttemptLabel()}) expected=${this.expectedHitter}`,
       `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)}) Aim=${this.player.getAimAngleDegrees().toFixed(1)} deg`,
       `Hit: ${this.getHitStateText()} shot=${this.lastShotType} shotPower=${this.player.getLastHitPowerMultiplier().toFixed(2)} base=${this.player.getShotPowerMultiplier().toFixed(2)} charge=${Math.round(this.player.getChargeRatio() * 100)}% timing=${this.lastTimingQuality}`,
       `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
@@ -305,8 +375,9 @@ export class CourtScene extends Phaser.Scene {
       return
     }
 
+    const serveAttemptLabel = this.matchPhase === 'pre_serve' ? ` (${this.getServeAttemptLabel()})` : ''
     this.scoreText.setText(
-      `Games ${this.scoring.getSetScoreDisplay()} | Points ${this.scoring.getGameScoreDisplay()} | Serve ${this.serverSide}`,
+      `Games ${this.scoring.getSetScoreDisplay()} | Points ${this.scoring.getGameScoreDisplay()} | Serve ${this.serverSide}${serveAttemptLabel}`,
     )
   }
 
@@ -423,7 +494,19 @@ export class CourtScene extends Phaser.Scene {
 
       const target = this.getServeTargetPoint('opponent', this.serveIsDeuceCourt)
       const direction = new Phaser.Math.Vector2(target.x - this.opponent.x, target.y - this.opponent.y).normalize()
-      this.executeStrike('opponent', direction, this.pickAIShotType(), { quality: 'perfect', severity: 0, delta: 0 }, true, profile.errorDeg * 0.35)
+      const serveErrorMultiplier =
+        this.serveAttempt === 1 ? aiTuning.serveErrorMultiplierFirst : aiTuning.serveErrorMultiplierSecond
+      const servePowerMultiplier =
+        this.serveAttempt === 1 ? aiTuning.servePowerMultiplierFirst : aiTuning.servePowerMultiplierSecond
+      this.executeStrike(
+        'opponent',
+        direction,
+        'flat',
+        { quality: 'perfect', severity: 0, delta: 0 },
+        true,
+        profile.errorDeg * serveErrorMultiplier,
+        servePowerMultiplier,
+      )
       this.aiPrepareArmed = false
       return
     }
@@ -547,14 +630,24 @@ export class CourtScene extends Phaser.Scene {
 
     const basePowerMul = isServe ? matchTuning.servePowerMultiplier : matchTuning.rallyPowerMultiplier
     const baseVerticalMul = isServe ? matchTuning.serveVerticalMultiplier : matchTuning.rallyVerticalMultiplier
+    const serveAttemptPowerMul = isServe
+      ? this.serveAttempt === 1
+        ? matchTuning.firstServePowerMultiplier
+        : matchTuning.secondServePowerMultiplier
+      : 1
+    const serveAttemptVerticalMul = isServe
+      ? this.serveAttempt === 1
+        ? matchTuning.firstServeVerticalMultiplier
+        : matchTuning.secondServeVerticalMultiplier
+      : 1
     const clampedManualPower = Phaser.Math.Clamp(manualPowerMultiplier, 0.78, 1.3)
 
     this.ball.launch(
       launchX,
       launchY,
       launchDirection,
-      shotProfile.speedMultiplier * powerMultiplier * basePowerMul * clampedManualPower,
-      shotProfile.verticalMultiplier * timingVerticalMultiplier * baseVerticalMul,
+      shotProfile.speedMultiplier * powerMultiplier * basePowerMul * serveAttemptPowerMul * clampedManualPower,
+      shotProfile.verticalMultiplier * timingVerticalMultiplier * baseVerticalMul * serveAttemptVerticalMul,
       shotProfile.bounceMultiplier,
       shotProfile.dragMultiplier,
     )
@@ -572,6 +665,10 @@ export class CourtScene extends Phaser.Scene {
     this.setRallyMovementBounds()
 
     this.ruleState = isServe ? 'SERVE_STRIKE' : 'RALLY_STRIKE'
+    if (isServe) {
+      this.ruleDetail = `${side} ${this.getServeAttemptLabel()} serve`
+      return
+    }
     this.ruleDetail = `${side} hit ${shotType} (${timing.quality})`
   }
 
@@ -595,6 +692,11 @@ export class CourtScene extends Phaser.Scene {
       return
     }
 
+    if (this.currentShotIsServe) {
+      this.handleServeFault('Serve hit net')
+      return
+    }
+
     this.concludePoint(this.otherSide(this.rallyLastHitter), 'NET_TOUCH', 'Ball contacted net')
   }
 
@@ -608,12 +710,12 @@ export class CourtScene extends Phaser.Scene {
 
     if (this.currentShotIsServe && this.currentShotBounceCount === 1) {
       if (!this.isInsideSinglesCourt(bouncePoint)) {
-        this.concludePoint(this.otherSide(this.serverSide), 'SERVE_FAULT', 'Serve landed outside singles court')
+        this.handleServeFault('Serve landed outside singles court')
         return
       }
 
       if (!this.isInsideServiceBox(bouncePoint, this.expectedServeBox)) {
-        this.concludePoint(this.otherSide(this.serverSide), 'SERVE_FAULT', 'Serve missed target service box')
+        this.handleServeFault('Serve missed target service box')
         return
       }
 
@@ -677,6 +779,17 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private beginPoint(isInitial: boolean): void {
+    this.serveIsDeuceCourt = this.getServeIsDeuceCourt()
+    this.serveAttempt = 1
+    const servingSideLabel = this.serverSide === 'player' ? 'Player' : 'Opponent'
+    const courtLabel = this.serveIsDeuceCourt ? 'deuce' : 'ad'
+    const detail = isInitial
+      ? `${servingSideLabel} starts serving (${courtLabel})`
+      : `${servingSideLabel} to serve (${courtLabel})`
+    this.resetServeSetup('PRE_SERVE', detail)
+  }
+
+  private resetServeSetup(ruleState: string, ruleDetail: string): void {
     this.matchPhase = 'pre_serve'
     this.shotActive = false
     this.currentShotIsServe = true
@@ -686,7 +799,6 @@ export class CourtScene extends Phaser.Scene {
     this.pendingPointResetMs = 0
     this.expectedHitter = this.serverSide
     this.rallyLastHitter = this.serverSide
-    this.serveIsDeuceCourt = this.getServeIsDeuceCourt()
     this.expectedServeBox = this.getServeTargetBox(this.serverSide, this.serveIsDeuceCourt)
 
     const playerServePosition = this.getServePosition('player', this.serveIsDeuceCourt)
@@ -707,18 +819,28 @@ export class CourtScene extends Phaser.Scene {
     }
 
     this.syncBallToServer()
-
-    const servingSideLabel = this.serverSide === 'player' ? 'Player' : 'Opponent'
-    const courtLabel = this.serveIsDeuceCourt ? 'deuce' : 'ad'
-    this.ruleState = 'PRE_SERVE'
-    this.ruleDetail = isInitial
-      ? `${servingSideLabel} starts serving (${courtLabel})`
-      : `${servingSideLabel} to serve (${courtLabel})`
+    this.ruleState = ruleState
+    this.ruleDetail = ruleDetail
 
     this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
     this.aiTargetRefreshRemainingMs = 0
     this.aiPrepareArmed = false
     this.aiState = 'reposition'
+  }
+
+  private handleServeFault(reason: string): void {
+    if (this.serveAttempt === 1) {
+      this.serveAttempt = 2
+      const servingSideLabel = this.serverSide === 'player' ? 'Player' : 'Opponent'
+      const courtLabel = this.serveIsDeuceCourt ? 'deuce' : 'ad'
+      this.resetServeSetup(
+        'SECOND_SERVE',
+        `${reason} | ${servingSideLabel} second serve (${courtLabel})`,
+      )
+      return
+    }
+
+    this.concludePoint(this.otherSide(this.serverSide), 'DOUBLE_FAULT', `${reason} | Double fault`)
   }
 
   private setRallyMovementBounds(): void {
@@ -1137,6 +1259,10 @@ export class CourtScene extends Phaser.Scene {
   private getServeIsDeuceCourt(): boolean {
     const totalPointsInGame = this.scoring.getPoints('player') + this.scoring.getPoints('opponent')
     return totalPointsInGame % 2 === 0
+  }
+
+  private getServeAttemptLabel(): string {
+    return this.serveAttempt === 1 ? '1st' : '2nd'
   }
 
   private otherSide(side: Side): Side {
