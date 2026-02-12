@@ -1,6 +1,17 @@
 export type ShotType = 'flat' | 'topspin' | 'slice'
 export type TimingQuality = 'early' | 'perfect' | 'late'
 
+export const shotPowerTuning = {
+  min: 0.9,
+  max: 1.12,
+  default: 1,
+  step: 0.04,
+  holdMinMs: 60,
+  holdMaxMs: 760,
+  holdMinMultiplier: 0.88,
+  holdMaxMultiplier: 1.16,
+} as const
+
 export const timingTuning = {
   idealSwingIntervalMs: 680,
   perfectWindowMs: 90,

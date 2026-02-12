@@ -11,6 +11,8 @@ export const matchTuning = {
   serveBaselineOffset: 30,
   serveTargetInsetX: 42,
   serveTargetInsetY: 22,
-  servePowerMultiplier: 1.2,
-  serveVerticalMultiplier: 1.45,
+  servePowerMultiplier: 1.08,
+  serveVerticalMultiplier: 1.22,
+  rallyPowerMultiplier: 1.09,
+  rallyVerticalMultiplier: 1.16,
 } as const

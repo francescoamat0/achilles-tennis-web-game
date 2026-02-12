@@ -31,7 +31,10 @@ export class CourtScene extends Phaser.Scene {
   private debugText!: Phaser.GameObjects.Text
   private scoreText!: Phaser.GameObjects.Text
   private aimGuide!: Phaser.GameObjects.Graphics
+  private bounceIndicator!: Phaser.GameObjects.Graphics
   private hitFlashRemainingMs = 0
+  private bounceFlashMs = 0
+  private readonly lastBounceVisualPoint = new Phaser.Math.Vector2()
 
   private playerMovementBounds!: Phaser.Geom.Rectangle
   private opponentMovementBounds!: Phaser.Geom.Rectangle
@@ -50,7 +53,6 @@ export class CourtScene extends Phaser.Scene {
   private ruleState = 'INIT'
   private ruleDetail = ''
   private lastTimingQuality: TimingQuality = 'perfect'
-  private lastTimingDelta = 0
   private lastShotType: ShotType = 'flat'
 
   private aiState: AIState = 'reposition'
@@ -60,6 +62,7 @@ export class CourtScene extends Phaser.Scene {
   private aiPrepareArmed = false
   private readonly aiPrepareTarget = new Phaser.Math.Vector2()
   private pendingPlayerSwingMs = 0
+  private pendingPlayerSwingPowerMul = 1
 
   private readonly scoring = new ScoringSystem()
 
@@ -86,6 +89,7 @@ export class CourtScene extends Phaser.Scene {
     this.createDebugOverlay()
     this.createScoreboardOverlay()
     this.createAimGuide()
+    this.createBounceIndicator()
 
     this.beginPoint(true)
   }
@@ -111,6 +115,7 @@ export class CourtScene extends Phaser.Scene {
     }
 
     this.drawAimGuide()
+    this.updateBounceIndicator(delta)
     this.updateHitFlash(delta)
     this.updateDebugText()
     this.updateScoreboardText()
@@ -237,15 +242,15 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createDebugOverlay(): void {
-    const panel = this.add.rectangle(16, 16, 610, 218, 0x0f1b18, 0.76)
+    const panel = this.add.rectangle(16, worldBounds.height - 178, 610, 162, 0x0f1b18, 0.76)
     panel.setOrigin(0, 0)
     panel.setStrokeStyle(2, 0x2a4e45, 1)
     panel.setScrollFactor(0)
 
     this.debugText = this.add
-      .text(24, 24, '', {
+      .text(24, worldBounds.height - 170, '', {
         fontFamily: 'monospace',
-        fontSize: '14px',
+        fontSize: '13px',
         color: courtPalette.debugText,
       })
       .setScrollFactor(0)
@@ -271,6 +276,10 @@ export class CourtScene extends Phaser.Scene {
     this.aimGuide = this.add.graphics()
   }
 
+  private createBounceIndicator(): void {
+    this.bounceIndicator = this.add.graphics()
+  }
+
   private updateDebugText(): void {
     const ballPosition = this.ball.getPosition()
     const ballVelocity = this.ball.getVelocity()
@@ -278,7 +287,7 @@ export class CourtScene extends Phaser.Scene {
       `FPS: ${Math.round(this.game.loop.actualFps)}`,
       `Phase: ${this.matchPhase} server=${this.serverSide} expected=${this.expectedHitter}`,
       `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)}) Aim=${this.player.getAimAngleDegrees().toFixed(1)} deg`,
-      `Hit: ${this.getHitStateText()} shot=${this.lastShotType} timing=${this.lastTimingQuality} dY=${this.lastTimingDelta.toFixed(1)}`,
+      `Hit: ${this.getHitStateText()} shot=${this.lastShotType} shotPower=${this.player.getLastHitPowerMultiplier().toFixed(2)} base=${this.player.getShotPowerMultiplier().toFixed(2)} charge=${Math.round(this.player.getChargeRatio() * 100)}% timing=${this.lastTimingQuality}`,
       `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
       `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)}) bounces=${this.ball.getBounceCount()}`,
       `Rule: ${this.ruleState}`,
@@ -316,6 +325,7 @@ export class CourtScene extends Phaser.Scene {
     const justPressed = this.player.wasHitTriggeredThisFrame()
     if (justPressed) {
       this.pendingPlayerSwingMs = 180
+      this.pendingPlayerSwingPowerMul = this.player.getLastHitPowerMultiplier()
     } else {
       this.pendingPlayerSwingMs = Math.max(0, this.pendingPlayerSwingMs - this.game.loop.delta)
     }
@@ -352,8 +362,17 @@ export class CourtScene extends Phaser.Scene {
       direction = this.player.getAimDirection()
     }
 
-    this.executeStrike('player', direction, shotType, timing, isServe, 0)
+    this.executeStrike(
+      'player',
+      direction,
+      shotType,
+      timing,
+      isServe,
+      0,
+      this.pendingPlayerSwingPowerMul,
+    )
     this.pendingPlayerSwingMs = 0
+    this.pendingPlayerSwingPowerMul = 1
   }
 
   private updateOpponentAI(deltaMs: number): void {
@@ -461,9 +480,20 @@ export class CourtScene extends Phaser.Scene {
       return
     }
 
-    const targetVector = new Phaser.Math.Vector2(this.player.x - this.opponent.x, this.player.y - this.opponent.y).normalize()
-    const timing = this.evaluateTimingForSide('opponent')
-    this.executeStrike('opponent', targetVector, this.pickAIShotType(), timing, false, profile.errorDeg)
+    const rallyTarget = this.getOpponentRallyTarget()
+    const targetVector = new Phaser.Math.Vector2(
+      rallyTarget.x - this.opponent.x,
+      rallyTarget.y - this.opponent.y,
+    ).normalize()
+    this.executeStrike(
+      'opponent',
+      targetVector,
+      this.pickAIShotType(),
+      { quality: 'perfect', severity: 0.2, delta: 0 },
+      false,
+      profile.errorDeg * 0.45,
+      1,
+    )
     this.aiPrepareArmed = false
   }
 
@@ -474,6 +504,7 @@ export class CourtScene extends Phaser.Scene {
     timing: TimingEvaluation,
     isServe: boolean,
     extraErrorDeg: number,
+    manualPowerMultiplier = 1,
   ): void {
     const timingProfile = timingQualityTuning[timing.quality]
     const shotProfile = shotTypeTuning[shotType]
@@ -488,13 +519,24 @@ export class CourtScene extends Phaser.Scene {
 
     const launchDirection = baseDirection.clone().rotate(jitterRadians).normalize()
 
-    if (!isServe) {
-      if (side === 'player' && launchDirection.y > -0.1) {
-        launchDirection.y = -0.1
+    if (isServe) {
+      if (side === 'player' && launchDirection.y > -0.34) {
+        launchDirection.y = -0.34
         launchDirection.normalize()
       }
-      if (side === 'opponent' && launchDirection.y < 0.1) {
-        launchDirection.y = 0.1
+      if (side === 'opponent' && launchDirection.y < 0.34) {
+        launchDirection.y = 0.34
+        launchDirection.normalize()
+      }
+    }
+
+    if (!isServe) {
+      if (side === 'player' && launchDirection.y > -0.22) {
+        launchDirection.y = -0.22
+        launchDirection.normalize()
+      }
+      if (side === 'opponent' && launchDirection.y < 0.24) {
+        launchDirection.y = 0.24
         launchDirection.normalize()
       }
     }
@@ -503,15 +545,16 @@ export class CourtScene extends Phaser.Scene {
     const launchX = actor.x + launchDirection.x * 24
     const launchY = actor.y + launchDirection.y * 24
 
-    const serveSpeedMul = isServe ? matchTuning.servePowerMultiplier : 1
-    const serveVerticalMul = isServe ? matchTuning.serveVerticalMultiplier : 1
+    const basePowerMul = isServe ? matchTuning.servePowerMultiplier : matchTuning.rallyPowerMultiplier
+    const baseVerticalMul = isServe ? matchTuning.serveVerticalMultiplier : matchTuning.rallyVerticalMultiplier
+    const clampedManualPower = Phaser.Math.Clamp(manualPowerMultiplier, 0.78, 1.3)
 
     this.ball.launch(
       launchX,
       launchY,
       launchDirection,
-      shotProfile.speedMultiplier * powerMultiplier * serveSpeedMul,
-      shotProfile.verticalMultiplier * timingVerticalMultiplier * serveVerticalMul,
+      shotProfile.speedMultiplier * powerMultiplier * basePowerMul * clampedManualPower,
+      shotProfile.verticalMultiplier * timingVerticalMultiplier * baseVerticalMul,
       shotProfile.bounceMultiplier,
       shotProfile.dragMultiplier,
     )
@@ -524,7 +567,6 @@ export class CourtScene extends Phaser.Scene {
     this.expectedHitter = this.otherSide(side)
     this.lastShotType = shotType
     this.lastTimingQuality = timing.quality
-    this.lastTimingDelta = timing.delta
     this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
 
     this.setRallyMovementBounds()
@@ -564,24 +606,29 @@ export class CourtScene extends Phaser.Scene {
     this.currentShotBounceCount += 1
     const bouncePoint = this.ball.getLastBouncePosition()
 
-    if (!this.isInsideSinglesCourt(bouncePoint)) {
-      this.concludePoint(
-        this.otherSide(this.rallyLastHitter),
-        'OUT',
-        `Bounce out at (${bouncePoint.x.toFixed(0)}, ${bouncePoint.y.toFixed(0)})`,
-      )
-      return
-    }
-
     if (this.currentShotIsServe && this.currentShotBounceCount === 1) {
+      if (!this.isInsideSinglesCourt(bouncePoint)) {
+        this.concludePoint(this.otherSide(this.serverSide), 'SERVE_FAULT', 'Serve landed outside singles court')
+        return
+      }
+
       if (!this.isInsideServiceBox(bouncePoint, this.expectedServeBox)) {
-        this.concludePoint(this.otherSide(this.serverSide), 'SERVE_FAULT', 'Serve missed target box')
+        this.concludePoint(this.otherSide(this.serverSide), 'SERVE_FAULT', 'Serve missed target service box')
         return
       }
 
       this.currentShotIsServe = false
       this.ruleState = 'SERVE_IN'
       this.ruleDetail = 'Serve landed in correct service box'
+      return
+    }
+
+    if (!this.isInsideSinglesCourt(bouncePoint)) {
+      this.concludePoint(
+        this.otherSide(this.rallyLastHitter),
+        'OUT',
+        `Bounce out at (${bouncePoint.x.toFixed(0)}, ${bouncePoint.y.toFixed(0)})`,
+      )
       return
     }
 
@@ -634,6 +681,8 @@ export class CourtScene extends Phaser.Scene {
     this.shotActive = false
     this.currentShotIsServe = true
     this.currentShotBounceCount = 0
+    this.pendingPlayerSwingMs = 0
+    this.pendingPlayerSwingPowerMul = 1
     this.pendingPointResetMs = 0
     this.expectedHitter = this.serverSide
     this.rallyLastHitter = this.serverSide
@@ -717,6 +766,26 @@ export class CourtScene extends Phaser.Scene {
     }
   }
 
+  private updateBounceIndicator(deltaMs: number): void {
+    if (this.ball.didBounceThisFrame()) {
+      this.bounceFlashMs = 180
+      this.lastBounceVisualPoint.copy(this.ball.getLastBouncePosition())
+    } else {
+      this.bounceFlashMs = Math.max(0, this.bounceFlashMs - deltaMs)
+    }
+
+    this.bounceIndicator.clear()
+    if (this.bounceFlashMs <= 0) {
+      return
+    }
+
+    const t = this.bounceFlashMs / 180
+    const radius = Phaser.Math.Linear(22, 6, t)
+    const alpha = Phaser.Math.Linear(0, 0.42, t)
+    this.bounceIndicator.lineStyle(2, 0xfff2ac, alpha)
+    this.bounceIndicator.strokeCircle(this.lastBounceVisualPoint.x, this.lastBounceVisualPoint.y, radius)
+  }
+
   private updateOpponentReposition(deltaMs: number): void {
     const profile = aiDifficultyTuning[this.aiDifficulty]
     const homeTarget = new Phaser.Math.Vector2(
@@ -756,6 +825,10 @@ export class CourtScene extends Phaser.Scene {
     }
 
     if (this.matchPhase === 'rally' && !this.shotActive) {
+      return false
+    }
+
+    if (this.currentShotIsServe && side !== this.serverSide && this.currentShotBounceCount === 0) {
       return false
     }
 
@@ -826,6 +899,18 @@ export class CourtScene extends Phaser.Scene {
     if (roll < 0.54) return 'flat'
     if (roll < 0.8) return 'topspin'
     return 'slice'
+  }
+
+  private getOpponentRallyTarget(): Phaser.Math.Vector2 {
+    const centerX = worldBounds.width / 2
+    const spread = 96
+    const targetX = Phaser.Math.Clamp(
+      this.player.x + Phaser.Math.FloatBetween(-spread, spread),
+      centerX - courtDimensions.singlesWidth / 2 + 20,
+      centerX + courtDimensions.singlesWidth / 2 - 20,
+    )
+    const targetY = this.playerMovementBounds.bottom - 52
+    return new Phaser.Math.Vector2(targetX, targetY)
   }
 
   private getPlayerMovementBounds(): Phaser.Geom.Rectangle {
