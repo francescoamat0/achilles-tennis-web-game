@@ -29,7 +29,16 @@ export class CourtScene extends Phaser.Scene {
   private opponent!: Opponent
   private ball!: Ball
   private debugText!: Phaser.GameObjects.Text
-  private scoreText!: Phaser.GameObjects.Text
+  private scorePlayerRowBg!: Phaser.GameObjects.Rectangle
+  private scoreOpponentRowBg!: Phaser.GameObjects.Rectangle
+  private scorePlayerNameText!: Phaser.GameObjects.Text
+  private scoreOpponentNameText!: Phaser.GameObjects.Text
+  private scorePlayerSetText!: Phaser.GameObjects.Text
+  private scoreOpponentSetText!: Phaser.GameObjects.Text
+  private scorePlayerPointsText!: Phaser.GameObjects.Text
+  private scoreOpponentPointsText!: Phaser.GameObjects.Text
+  private scorePlayerServeDot!: Phaser.GameObjects.Arc
+  private scoreOpponentServeDot!: Phaser.GameObjects.Arc
   private aimGuide!: Phaser.GameObjects.Graphics
   private bounceIndicator!: Phaser.GameObjects.Graphics
   private hitFlashRemainingMs = 0
@@ -327,16 +336,129 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createScoreboardOverlay(): void {
-    const panel = this.add.rectangle(worldBounds.width / 2, 28, 360, 46, 0x0f1b18, 0.78)
-    panel.setOrigin(0.5, 0)
-    panel.setStrokeStyle(2, 0x2a4e45, 1)
-    panel.setScrollFactor(0)
+    const panelX = 20
+    const panelY = worldBounds.height - 112
+    const panelW = 286
+    const panelH = 92
+    const headerH = 22
+    const rowH = 32
+    const nameColW = 178
+    const setColW = 46
+    const pointsColW = 56
+    const firstRowY = panelY + headerH
+    const secondRowY = firstRowY + rowH
+    const setColX = panelX + nameColW
+    const pointsColX = setColX + setColW
 
-    this.scoreText = this.add
-      .text(worldBounds.width / 2, 36, '', {
+    this.add
+      .rectangle(panelX, panelY, panelW, panelH, courtPalette.scorePanelBg, 0.92)
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+
+    const chrome = this.add.graphics().setScrollFactor(0)
+    chrome.lineStyle(2, courtPalette.scorePanelBorder, 0.98)
+    chrome.strokeRoundedRect(panelX, panelY, panelW, panelH, 8)
+    chrome.lineStyle(1, courtPalette.scorePanelBorder, 0.7)
+    chrome.lineBetween(panelX + nameColW, panelY, panelX + nameColW, panelY + panelH)
+    chrome.lineBetween(panelX + nameColW + setColW, panelY, panelX + nameColW + setColW, panelY + panelH)
+    chrome.lineBetween(panelX, panelY + headerH, panelX + panelW, panelY + headerH)
+    chrome.lineBetween(panelX, panelY + headerH + rowH, panelX + panelW, panelY + headerH + rowH)
+
+    this.scorePlayerRowBg = this.add
+      .rectangle(panelX + 1, firstRowY + 1, panelW - 2, rowH - 2, courtPalette.scoreRowServing, 0.42)
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+    this.scoreOpponentRowBg = this.add
+      .rectangle(panelX + 1, secondRowY + 1, panelW - 2, rowH - 2, courtPalette.scoreRowNeutral, 0.26)
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+
+    this.add
+      .rectangle(setColX + 1, firstRowY + 1, setColW - 2, rowH - 2, courtPalette.scoreSetCell, 0.52)
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+    this.add
+      .rectangle(setColX + 1, secondRowY + 1, setColW - 2, rowH - 2, courtPalette.scoreSetCell, 0.42)
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+    this.add
+      .rectangle(pointsColX + 1, firstRowY + 1, pointsColW - 2, rowH - 2, courtPalette.scorePointsCell, 0.65)
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+    this.add
+      .rectangle(pointsColX + 1, secondRowY + 1, pointsColW - 2, rowH - 2, courtPalette.scorePointsCell, 0.58)
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+
+    this.add
+      .text(setColX + setColW / 2, panelY + 3, 'SET', {
         fontFamily: 'monospace',
-        fontSize: '15px',
-        color: courtPalette.debugText,
+        fontSize: '12px',
+        color: courtPalette.scoreHeaderText,
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+    this.add
+      .text(pointsColX + pointsColW / 2, panelY + 3, 'PTS', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: courtPalette.scoreHeaderText,
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+
+    this.scorePlayerServeDot = this.add
+      .circle(panelX + 11, firstRowY + rowH / 2, 4.5, courtPalette.scoreServeDot, 0.95)
+      .setScrollFactor(0)
+    this.scoreOpponentServeDot = this.add
+      .circle(panelX + 11, secondRowY + rowH / 2, 4.5, courtPalette.scoreServeDot, 0.22)
+      .setScrollFactor(0)
+
+    this.scorePlayerNameText = this.add
+      .text(panelX + 24, firstRowY + 7, 'PLAYER', {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: courtPalette.scoreNameText,
+      })
+      .setScrollFactor(0)
+    this.scoreOpponentNameText = this.add
+      .text(panelX + 24, secondRowY + 7, 'OPPONENT', {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: courtPalette.scoreNameText,
+      })
+      .setScrollFactor(0)
+
+    this.scorePlayerSetText = this.add
+      .text(setColX + setColW / 2, firstRowY + 7, '0', {
+        fontFamily: 'monospace',
+        fontSize: '17px',
+        color: courtPalette.scoreValueText,
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+    this.scoreOpponentSetText = this.add
+      .text(setColX + setColW / 2, secondRowY + 7, '0', {
+        fontFamily: 'monospace',
+        fontSize: '17px',
+        color: courtPalette.scoreValueText,
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+
+    this.scorePlayerPointsText = this.add
+      .text(pointsColX + pointsColW / 2, firstRowY + 7, '0', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        color: courtPalette.scoreValueText,
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+    this.scoreOpponentPointsText = this.add
+      .text(pointsColX + pointsColW / 2, secondRowY + 7, '0', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        color: courtPalette.scoreValueText,
       })
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
@@ -368,17 +490,27 @@ export class CourtScene extends Phaser.Scene {
 
   private updateScoreboardText(): void {
     const winner = this.scoring.getSetWinner()
+    const isPlayerServing = this.serverSide === 'player'
+
+    this.scorePlayerSetText.setText(String(this.scoring.getGames('player')))
+    this.scoreOpponentSetText.setText(String(this.scoring.getGames('opponent')))
+
     if (winner) {
-      this.scoreText.setText(
-        `Set ${this.scoring.getSetScoreDisplay()} | Winner: ${winner === 'player' ? 'Player' : 'Opponent'}`,
-      )
-      return
+      this.scorePlayerPointsText.setText(winner === 'player' ? 'WIN' : '--')
+      this.scoreOpponentPointsText.setText(winner === 'opponent' ? 'WIN' : '--')
+      this.scorePlayerNameText.setColor(winner === 'player' ? '#ffffff' : '#b4c6e6')
+      this.scoreOpponentNameText.setColor(winner === 'opponent' ? '#ffffff' : '#b4c6e6')
+    } else {
+      this.scorePlayerPointsText.setText(this.scoring.getPointLabel('player'))
+      this.scoreOpponentPointsText.setText(this.scoring.getPointLabel('opponent'))
+      this.scorePlayerNameText.setColor(courtPalette.scoreNameText)
+      this.scoreOpponentNameText.setColor(courtPalette.scoreNameText)
     }
 
-    const serveAttemptLabel = this.matchPhase === 'pre_serve' ? ` (${this.getServeAttemptLabel()})` : ''
-    this.scoreText.setText(
-      `Games ${this.scoring.getSetScoreDisplay()} | Points ${this.scoring.getGameScoreDisplay()} | Serve ${this.serverSide}${serveAttemptLabel}`,
-    )
+    this.scorePlayerRowBg.setAlpha(isPlayerServing ? 0.5 : 0.24)
+    this.scoreOpponentRowBg.setAlpha(isPlayerServing ? 0.24 : 0.5)
+    this.scorePlayerServeDot.setAlpha(isPlayerServing ? 0.98 : 0.18)
+    this.scoreOpponentServeDot.setAlpha(isPlayerServing ? 0.18 : 0.98)
   }
 
   private updateBetweenPoints(deltaMs: number): void {

@@ -74,6 +74,21 @@ export class ScoringSystem {
     return this.games[side]
   }
 
+  public getPointLabel(side: Side): string {
+    const scorerPoints = this.points[side]
+    const receiverPoints = this.points[otherSide(side)]
+
+    if (scoringTuning.useAdvantageScoring && scorerPoints >= 3 && receiverPoints >= 3) {
+      if (scorerPoints === receiverPoints) {
+        return '40'
+      }
+
+      return scorerPoints > receiverPoints ? 'AD' : '40'
+    }
+
+    return pointLabels[Math.min(scorerPoints, 3)]
+  }
+
   private evaluateSetWin(): void {
     const playerGames = this.games.player
     const opponentGames = this.games.opponent
