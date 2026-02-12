@@ -21,6 +21,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private lastHitPowerMultiplier: number = shotPowerTuning.default
   private movementBounds: Phaser.Geom.Rectangle | null = null
   private selectedShotType: ShotType = 'flat'
+  private movementSpeedMultiplier = 1
+  private hitCooldownMultiplier = 1
+  private injuredModeEnabled = false
   private readonly shotTypeKeys: {
     one: Phaser.Input.Keyboard.Key
     two: Phaser.Input.Keyboard.Key
@@ -72,10 +75,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.movementKeys.D.isDown) direction.x += 1
 
     if (direction.lengthSq() > 0) {
-      direction.normalize().scale(playerTuning.speed)
+      direction.normalize().scale(playerTuning.speed * this.movementSpeedMultiplier)
     }
 
     this.setVelocity(direction.x, direction.y)
+    this.updateInjuredPose()
 
     this.updateAimDirection()
 
@@ -167,6 +171,22 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.applyMovementBounds()
   }
 
+  public setMovementSpeedMultiplier(multiplier: number): void {
+    this.movementSpeedMultiplier = Phaser.Math.Clamp(multiplier, 0.75, 1.2)
+  }
+
+  public setHitCooldownMultiplier(multiplier: number): void {
+    this.hitCooldownMultiplier = Phaser.Math.Clamp(multiplier, 0.8, 1.3)
+  }
+
+  public setInjuredMode(enabled: boolean): void {
+    this.injuredModeEnabled = enabled
+    this.setTexture(enabled ? 'player_achilles' : 'player')
+    if (!enabled) {
+      this.setAngle(0)
+    }
+  }
+
   public getSelectedShotType(): ShotType {
     return this.selectedShotType
   }
@@ -211,7 +231,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.lastHitPowerMultiplier = powerMultiplier
     this.hitTriggeredThisFrame = true
     this.hitDurationRemainingMs = controlsTuning.hitDurationMs
-    this.hitCooldownRemainingMs = controlsTuning.hitCooldownMs
+    this.hitCooldownRemainingMs = controlsTuning.hitCooldownMs * this.hitCooldownMultiplier
   }
 
   private getHoldPowerMultiplier(holdMs: number): number {
@@ -240,5 +260,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.y = clampedY
       this.setVelocityY(0)
     }
+  }
+
+  private updateInjuredPose(): void {
+    if (!this.injuredModeEnabled) {
+      return
+    }
+
+    const body = this.body as Phaser.Physics.Arcade.Body | null
+    const speed = body ? body.velocity.length() : 0
+    if (speed > 8) {
+      this.setAngle(Math.sin(this.scene.time.now * 0.02) * 3.4)
+      return
+    }
+
+    this.setAngle(-1.5)
   }
 }

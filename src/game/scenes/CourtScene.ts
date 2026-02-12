@@ -8,6 +8,7 @@ import { rulesTuning } from '../config/rulesConfig'
 import { aiDifficultyTuning, aiTuning, type AIDifficulty, type AIState } from '../config/aiConfig'
 import { ballTuning } from '../config/ballConfig'
 import { matchTuning, type MatchPhase } from '../config/matchConfig'
+import { achillesModeTuning } from '../config/achillesConfig'
 import { ScoringSystem, type Side } from '../systems/ScoringSystem'
 import {
   type ShotType,
@@ -73,6 +74,8 @@ export class CourtScene extends Phaser.Scene {
   private readonly aiPrepareTarget = new Phaser.Math.Vector2()
   private pendingPlayerSwingMs = 0
   private pendingPlayerSwingPowerMul = 1
+  private achillesModeEnabled: boolean = achillesModeTuning.defaultEnabled
+  private achillesToggleKey: Phaser.Input.Keyboard.Key | null = null
 
   private readonly scoring = new ScoringSystem()
 
@@ -93,6 +96,12 @@ export class CourtScene extends Phaser.Scene {
     this.opponent = new Opponent(this, worldBounds.width / 2, worldBounds.height / 2 - aiTuning.homeYOffset)
     this.ball = new Ball(this, worldBounds.width / 2, worldBounds.height - 250)
 
+    const keyboard = this.input.keyboard
+    if (keyboard) {
+      this.achillesToggleKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.I)
+    }
+    this.applyAchillesMode(this.achillesModeEnabled, true)
+
     this.cameras.main.setBounds(0, 0, worldBounds.width, worldBounds.height)
     this.cameras.main.setScroll(0, 0)
 
@@ -105,6 +114,7 @@ export class CourtScene extends Phaser.Scene {
   }
 
   public update(_: number, delta: number): void {
+    this.handleAchillesToggleInput()
     this.player.update(delta)
 
     if (this.matchPhase === 'between_points') {
@@ -129,6 +139,35 @@ export class CourtScene extends Phaser.Scene {
     this.updateHitFlash(delta)
     this.updateDebugText()
     this.updateScoreboardText()
+  }
+
+  private handleAchillesToggleInput(): void {
+    if (!this.achillesToggleKey || !Phaser.Input.Keyboard.JustDown(this.achillesToggleKey)) {
+      return
+    }
+
+    this.applyAchillesMode(!this.achillesModeEnabled, false)
+  }
+
+  private applyAchillesMode(enabled: boolean, isInitial: boolean): void {
+    this.achillesModeEnabled = enabled
+
+    const movementMul = enabled ? achillesModeTuning.movementSpeedMultiplier : 1
+    const hitCooldownMul = enabled ? achillesModeTuning.hitCooldownMultiplier : 1
+
+    this.player.setInjuredMode(enabled)
+    this.player.setMovementSpeedMultiplier(movementMul)
+    this.player.setHitCooldownMultiplier(hitCooldownMul)
+
+    this.opponent.setInjuredMode(enabled)
+    this.opponent.setMovementSpeedMultiplier(movementMul)
+
+    if (!isInitial) {
+      this.ruleState = enabled ? 'ACHILLES_MODE_ON' : 'ACHILLES_MODE_OFF'
+      this.ruleDetail = enabled
+        ? 'Achilles mode active: visual-only brace + crutch presentation'
+        : 'Achilles mode disabled'
+    }
   }
 
   private drawCourt(): void {
@@ -259,7 +298,7 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createPlayerTexture(): void {
-    if (this.textures.exists('player')) {
+    if (this.textures.exists('player') && this.textures.exists('player_achilles')) {
       return
     }
 
@@ -288,10 +327,41 @@ export class CourtScene extends Phaser.Scene {
 
     g.generateTexture('player', size, size)
     g.destroy()
+
+    const injured = this.add.graphics()
+    injured.setVisible(false)
+
+    injured.fillStyle(courtPalette.playerShadow, 0.26)
+    injured.fillEllipse(centerX + 1, 46, 30, 12)
+
+    injured.lineStyle(2, courtPalette.playerOutline, 1)
+    injured.fillStyle(courtPalette.playerFill, 1)
+    injured.fillRoundedRect(centerX - 10, 24, 20, 18, 7)
+    injured.strokeRoundedRect(centerX - 10, 24, 20, 18, 7)
+
+    injured.fillStyle(courtPalette.playerOutline, 0.88)
+    injured.fillRoundedRect(centerX + 2, 40, 5, 10, 2)
+    injured.fillRoundedRect(centerX - 7, 42, 5, 8, 2)
+    injured.fillStyle(0x9dd2ff, 0.95)
+    injured.fillRoundedRect(centerX - 8, 45, 7, 5, 1)
+
+    injured.fillStyle(0xffe0a6, 1)
+    injured.fillCircle(centerX, 18, 7)
+    injured.lineStyle(2, courtPalette.playerOutline, 1)
+    injured.strokeCircle(centerX, 18, 7)
+
+    injured.lineStyle(2.5, 0xdce8ff, 1)
+    injured.lineBetween(centerX + 9, 24, centerX + 18, 49)
+    injured.lineBetween(centerX + 18, 49, centerX + 21, 52)
+    injured.fillStyle(0xdce8ff, 1)
+    injured.fillCircle(centerX + 9, 24, 2)
+
+    injured.generateTexture('player_achilles', size, size)
+    injured.destroy()
   }
 
   private createOpponentTexture(): void {
-    if (this.textures.exists('opponent')) {
+    if (this.textures.exists('opponent') && this.textures.exists('opponent_achilles')) {
       return
     }
 
@@ -318,6 +388,36 @@ export class CourtScene extends Phaser.Scene {
 
     g.generateTexture('opponent', size, size)
     g.destroy()
+
+    const injured = this.add.graphics()
+    injured.setVisible(false)
+
+    injured.fillStyle(0x1f4a67, 0.26)
+    injured.fillEllipse(centerX + 1, 46, 30, 12)
+
+    injured.lineStyle(2, 0x17374f, 1)
+    injured.fillStyle(0x5ab0df, 1)
+    injured.fillRoundedRect(centerX - 10, 24, 20, 18, 7)
+    injured.strokeRoundedRect(centerX - 10, 24, 20, 18, 7)
+
+    injured.fillStyle(0x17374f, 0.9)
+    injured.fillRoundedRect(centerX + 2, 40, 5, 10, 2)
+    injured.fillRoundedRect(centerX - 7, 42, 5, 8, 2)
+    injured.fillStyle(0x9dd2ff, 0.95)
+    injured.fillRoundedRect(centerX - 8, 45, 7, 5, 1)
+
+    injured.fillStyle(0xffd5ae, 1)
+    injured.fillCircle(centerX, 18, 7)
+    injured.strokeCircle(centerX, 18, 7)
+
+    injured.lineStyle(2.5, 0xe3ebff, 1)
+    injured.lineBetween(centerX - 9, 24, centerX - 18, 49)
+    injured.lineBetween(centerX - 18, 49, centerX - 21, 52)
+    injured.fillStyle(0xe3ebff, 1)
+    injured.fillCircle(centerX - 9, 24, 2)
+
+    injured.generateTexture('opponent_achilles', size, size)
+    injured.destroy()
   }
 
   private createDebugOverlay(): void {
@@ -488,6 +588,7 @@ export class CourtScene extends Phaser.Scene {
       `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)}) bounces=${this.ball.getBounceCount()}`,
       `Rule: ${this.ruleState}`,
       `RuleDetail: ${this.ruleDetail}`,
+      `Mode: ${this.achillesModeEnabled ? 'ACHILLES' : 'NORMAL'} (toggle ${achillesModeTuning.toggleKeyLabel})`,
       `AI: ${this.aiState} (${this.aiDifficulty}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
     ])
   }
