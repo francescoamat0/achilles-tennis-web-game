@@ -298,126 +298,208 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createPlayerTexture(): void {
-    if (this.textures.exists('player') && this.textures.exists('player_achilles')) {
-      return
-    }
-
-    const size = 64
-    const g = this.add.graphics()
-    g.setVisible(false)
-
-    const centerX = size / 2
-
-    g.fillStyle(courtPalette.playerShadow, 0.26)
-    g.fillEllipse(centerX, 46, 30, 12)
-
-    g.lineStyle(2, courtPalette.playerOutline, 1)
-    g.fillStyle(courtPalette.playerFill, 1)
-    g.fillRoundedRect(centerX - 10, 24, 20, 18, 7)
-    g.strokeRoundedRect(centerX - 10, 24, 20, 18, 7)
-
-    g.fillStyle(courtPalette.playerOutline, 0.88)
-    g.fillRoundedRect(centerX - 7, 40, 5, 10, 2)
-    g.fillRoundedRect(centerX + 2, 40, 5, 10, 2)
-
-    g.fillStyle(0xffe0a6, 1)
-    g.fillCircle(centerX, 18, 7)
-    g.lineStyle(2, courtPalette.playerOutline, 1)
-    g.strokeCircle(centerX, 18, 7)
-
-    g.generateTexture('player', size, size)
-    g.destroy()
-
-    const injured = this.add.graphics()
-    injured.setVisible(false)
-
-    injured.fillStyle(courtPalette.playerShadow, 0.26)
-    injured.fillEllipse(centerX + 1, 46, 30, 12)
-
-    injured.lineStyle(2, courtPalette.playerOutline, 1)
-    injured.fillStyle(courtPalette.playerFill, 1)
-    injured.fillRoundedRect(centerX - 10, 24, 20, 18, 7)
-    injured.strokeRoundedRect(centerX - 10, 24, 20, 18, 7)
-
-    injured.fillStyle(courtPalette.playerOutline, 0.88)
-    injured.fillRoundedRect(centerX + 2, 40, 5, 10, 2)
-    injured.fillRoundedRect(centerX - 7, 42, 5, 8, 2)
-    injured.fillStyle(0x9dd2ff, 0.95)
-    injured.fillRoundedRect(centerX - 8, 45, 7, 5, 1)
-
-    injured.fillStyle(0xffe0a6, 1)
-    injured.fillCircle(centerX, 18, 7)
-    injured.lineStyle(2, courtPalette.playerOutline, 1)
-    injured.strokeCircle(centerX, 18, 7)
-
-    injured.lineStyle(2.5, 0xdce8ff, 1)
-    injured.lineBetween(centerX + 9, 24, centerX + 18, 49)
-    injured.lineBetween(centerX + 18, 49, centerX + 21, 52)
-    injured.fillStyle(0xdce8ff, 1)
-    injured.fillCircle(centerX + 9, 24, 2)
-
-    injured.generateTexture('player_achilles', size, size)
-    injured.destroy()
+    this.createCharacterTextureSet({
+      normalKey: 'player',
+      achillesKey: 'player_achilles',
+      shadowColor: courtPalette.playerShadow,
+      outlineColor: courtPalette.playerOutline,
+      shirtColor: 0x66d0ff,
+      shirtAccentColor: 0xb2e7ff,
+      shortColor: 0x1f385d,
+      skinColor: 0xffddb5,
+      hairColor: 0x624a39,
+      shoeColor: 0xeef6ff,
+      braceColor: 0x9dd2ff,
+      racketFrameColor: 0xf3f8ff,
+      racketStringColor: 0xa8c7f2,
+      racketGripColor: 0x394866,
+      racketHand: 'right',
+      crutchSide: 'left',
+    })
   }
 
   private createOpponentTexture(): void {
-    if (this.textures.exists('opponent') && this.textures.exists('opponent_achilles')) {
+    this.createCharacterTextureSet({
+      normalKey: 'opponent',
+      achillesKey: 'opponent_achilles',
+      shadowColor: 0x1f4a67,
+      outlineColor: 0x17374f,
+      shirtColor: 0x5ab0df,
+      shirtAccentColor: 0xa8dfff,
+      shortColor: 0x173d64,
+      skinColor: 0xffd1ad,
+      hairColor: 0x382c26,
+      shoeColor: 0xe7f3ff,
+      braceColor: 0x9dd2ff,
+      racketFrameColor: 0xf1f7ff,
+      racketStringColor: 0x9ec0ee,
+      racketGripColor: 0x354767,
+      racketHand: 'left',
+      crutchSide: 'right',
+    })
+  }
+
+  private createCharacterTextureSet(style: {
+    normalKey: string
+    achillesKey: string
+    shadowColor: number
+    outlineColor: number
+    shirtColor: number
+    shirtAccentColor: number
+    shortColor: number
+    skinColor: number
+    hairColor: number
+    shoeColor: number
+    braceColor: number
+    racketFrameColor: number
+    racketStringColor: number
+    racketGripColor: number
+    racketHand: 'left' | 'right'
+    crutchSide: 'left' | 'right'
+  }): void {
+    if (this.textures.exists(style.normalKey) && this.textures.exists(style.achillesKey)) {
       return
     }
 
     const size = 64
-    const g = this.add.graphics()
-    g.setVisible(false)
-    const centerX = size / 2
 
-    g.fillStyle(0x1f4a67, 0.26)
-    g.fillEllipse(centerX, 46, 30, 12)
+    const normal = this.add.graphics()
+    normal.setVisible(false)
+    this.drawCharacterFrame(normal, style, false)
+    normal.generateTexture(style.normalKey, size, size)
+    normal.destroy()
 
-    g.lineStyle(2, 0x17374f, 1)
-    g.fillStyle(0x5ab0df, 1)
-    g.fillRoundedRect(centerX - 10, 24, 20, 18, 7)
-    g.strokeRoundedRect(centerX - 10, 24, 20, 18, 7)
+    const achilles = this.add.graphics()
+    achilles.setVisible(false)
+    this.drawCharacterFrame(achilles, style, true)
+    achilles.generateTexture(style.achillesKey, size, size)
+    achilles.destroy()
+  }
 
-    g.fillStyle(0x17374f, 0.9)
-    g.fillRoundedRect(centerX - 7, 40, 5, 10, 2)
-    g.fillRoundedRect(centerX + 2, 40, 5, 10, 2)
+  private drawCharacterFrame(
+    g: Phaser.GameObjects.Graphics,
+    style: {
+      shadowColor: number
+      outlineColor: number
+      shirtColor: number
+      shirtAccentColor: number
+      shortColor: number
+      skinColor: number
+      hairColor: number
+      shoeColor: number
+      braceColor: number
+      racketFrameColor: number
+      racketStringColor: number
+      racketGripColor: number
+      racketHand: 'left' | 'right'
+      crutchSide: 'left' | 'right'
+    },
+    injured: boolean,
+  ): void {
+    const centerX = 32
+    const bodyShiftX = injured ? (style.crutchSide === 'right' ? -1 : 1) : 0
+    const shadowAlpha = injured ? 0.3 : 0.24
+    const torsoTopY = injured ? 21 : 22
+    const leftKneeY = injured ? 42 : 40
+    const leftFootY = injured ? 49 : 50
+    const rightKneeY = injured ? 40 : 41
+    const rightFootY = 50
 
-    g.fillStyle(0xffd5ae, 1)
-    g.fillCircle(centerX, 18, 7)
-    g.strokeCircle(centerX, 18, 7)
+    g.fillStyle(style.shadowColor, shadowAlpha)
+    g.fillEllipse(centerX + bodyShiftX, 50, 31, 11)
 
-    g.generateTexture('opponent', size, size)
-    g.destroy()
+    g.lineStyle(5, style.shortColor, 1)
+    g.lineBetween(centerX - 5 + bodyShiftX, 37, centerX - 5 + bodyShiftX, leftKneeY)
+    g.lineBetween(centerX + 4 + bodyShiftX, 37, centerX + 4 + bodyShiftX, rightKneeY)
+    g.lineStyle(4, style.shortColor, 1)
+    g.lineBetween(centerX - 5 + bodyShiftX, leftKneeY, centerX - 6 + bodyShiftX, leftFootY)
+    g.lineBetween(centerX + 4 + bodyShiftX, rightKneeY, centerX + 5 + bodyShiftX, rightFootY)
 
-    const injured = this.add.graphics()
-    injured.setVisible(false)
+    g.fillStyle(style.shoeColor, 1)
+    g.fillRoundedRect(centerX - 11 + bodyShiftX, leftFootY - 1, 10, 4, 1)
+    g.fillRoundedRect(centerX + 1 + bodyShiftX, rightFootY - 1, 10, 4, 1)
 
-    injured.fillStyle(0x1f4a67, 0.26)
-    injured.fillEllipse(centerX + 1, 46, 30, 12)
+    g.fillStyle(style.shortColor, 1)
+    g.fillRoundedRect(centerX - 10 + bodyShiftX, 33, 20, 7, 2)
 
-    injured.lineStyle(2, 0x17374f, 1)
-    injured.fillStyle(0x5ab0df, 1)
-    injured.fillRoundedRect(centerX - 10, 24, 20, 18, 7)
-    injured.strokeRoundedRect(centerX - 10, 24, 20, 18, 7)
+    g.fillStyle(style.shirtColor, 1)
+    g.fillPoints(
+      [
+        new Phaser.Geom.Point(centerX - 11 + bodyShiftX, torsoTopY),
+        new Phaser.Geom.Point(centerX + 10 + bodyShiftX, torsoTopY + 1),
+        new Phaser.Geom.Point(centerX + 9 + bodyShiftX, 35),
+        new Phaser.Geom.Point(centerX - 8 + bodyShiftX, 36),
+      ],
+      true,
+    )
+    g.lineStyle(2, style.outlineColor, 1)
+    g.strokePoints(
+      [
+        new Phaser.Geom.Point(centerX - 11 + bodyShiftX, torsoTopY),
+        new Phaser.Geom.Point(centerX + 10 + bodyShiftX, torsoTopY + 1),
+        new Phaser.Geom.Point(centerX + 9 + bodyShiftX, 35),
+        new Phaser.Geom.Point(centerX - 8 + bodyShiftX, 36),
+      ],
+      true,
+      true,
+    )
+    g.fillStyle(style.shirtAccentColor, 0.95)
+    g.fillRoundedRect(centerX - 3 + bodyShiftX, torsoTopY + 2, 8, 3, 1)
 
-    injured.fillStyle(0x17374f, 0.9)
-    injured.fillRoundedRect(centerX + 2, 40, 5, 10, 2)
-    injured.fillRoundedRect(centerX - 7, 42, 5, 8, 2)
-    injured.fillStyle(0x9dd2ff, 0.95)
-    injured.fillRoundedRect(centerX - 8, 45, 7, 5, 1)
+    const racketHandSign = style.racketHand === 'right' ? 1 : -1
+    const shoulderX = centerX + bodyShiftX + 8 * racketHandSign
+    const shoulderY = torsoTopY + 7
+    const handX = centerX + bodyShiftX + 14 * racketHandSign
+    const handY = 35
+    const offArmX = centerX + bodyShiftX - 9 * racketHandSign
 
-    injured.fillStyle(0xffd5ae, 1)
-    injured.fillCircle(centerX, 18, 7)
-    injured.strokeCircle(centerX, 18, 7)
+    g.lineStyle(3.8, style.skinColor, 1)
+    g.lineBetween(shoulderX, shoulderY, handX, handY)
+    g.lineStyle(3.4, style.skinColor, 0.95)
+    g.lineBetween(offArmX, shoulderY + 2, offArmX - 3 * racketHandSign, 35)
+    g.fillStyle(style.skinColor, 1)
+    g.fillCircle(handX, handY, 2.2)
 
-    injured.lineStyle(2.5, 0xe3ebff, 1)
-    injured.lineBetween(centerX - 9, 24, centerX - 18, 49)
-    injured.lineBetween(centerX - 18, 49, centerX - 21, 52)
-    injured.fillStyle(0xe3ebff, 1)
-    injured.fillCircle(centerX - 9, 24, 2)
+    const handleEndX = handX + 7 * racketHandSign
+    const handleEndY = handY - 8
+    const racketCenterX = handX + 12 * racketHandSign
+    const racketCenterY = handY - 15
+    g.lineStyle(2.4, style.racketGripColor, 1)
+    g.lineBetween(handX, handY, handleEndX, handleEndY)
+    g.lineStyle(2, style.racketFrameColor, 1)
+    g.strokeEllipse(racketCenterX, racketCenterY, 12, 16)
+    g.lineStyle(1, style.racketStringColor, 0.92)
+    g.lineBetween(racketCenterX - 2, racketCenterY - 7, racketCenterX - 2, racketCenterY + 7)
+    g.lineBetween(racketCenterX + 2, racketCenterY - 7, racketCenterX + 2, racketCenterY + 7)
+    g.lineBetween(racketCenterX - 4, racketCenterY, racketCenterX + 4, racketCenterY)
 
-    injured.generateTexture('opponent_achilles', size, size)
-    injured.destroy()
+    g.fillStyle(style.skinColor, 1)
+    g.fillCircle(centerX + bodyShiftX, 14, 7)
+    g.lineStyle(2, style.outlineColor, 1)
+    g.strokeCircle(centerX + bodyShiftX, 14, 7)
+    g.fillStyle(style.hairColor, 0.95)
+    g.fillEllipse(centerX + bodyShiftX, 10, 9, 4)
+
+    if (injured) {
+      const crutchSign = style.crutchSide === 'right' ? 1 : -1
+      const braceIsRight = crutchSign === 1
+      const braceX = braceIsRight ? centerX + 1 + bodyShiftX : centerX - 11 + bodyShiftX
+      const braceY = braceIsRight ? rightFootY - 5 : leftFootY - 5
+      g.fillStyle(style.braceColor, 0.98)
+      g.fillRoundedRect(braceX, braceY, 9, 4, 1)
+      g.lineStyle(1.8, 0xe6f2ff, 1)
+      g.lineBetween(braceX + 1, braceY + 2, braceX + 8, braceY + 2)
+      const crutchTopX = centerX + bodyShiftX + 12 * crutchSign
+      const crutchTopY = 23
+      const crutchBottomX = centerX + bodyShiftX + 18 * crutchSign
+      const crutchBottomY = 52
+      g.lineStyle(2.5, 0xf0f6ff, 1)
+      g.lineBetween(crutchTopX, crutchTopY, crutchBottomX, crutchBottomY)
+      g.lineStyle(2.1, 0xf0f6ff, 1)
+      g.lineBetween(crutchTopX - 3 * crutchSign, crutchTopY + 2, crutchTopX + 3 * crutchSign, crutchTopY + 2)
+      g.lineStyle(1.6, 0xd4e4ff, 1)
+      g.lineBetween(crutchBottomX - 2 * crutchSign, crutchBottomY, crutchBottomX + 2 * crutchSign, crutchBottomY)
+    }
   }
 
   private createDebugOverlay(): void {
