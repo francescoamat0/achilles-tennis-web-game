@@ -3,8 +3,9 @@ import { ballTuning } from '../config/ballConfig'
 import { courtPalette, worldBounds } from '../config/gameConfig'
 
 export class Ball {
-  private readonly ballVisual: Phaser.GameObjects.Arc
+  private readonly ballVisual: Phaser.GameObjects.Image
   private readonly shadowVisual: Phaser.GameObjects.Ellipse
+  private readonly baseVisualScale: number
   private readonly velocity = new Phaser.Math.Vector3(0, 0, 0)
   private readonly position = new Phaser.Math.Vector2(0, 0)
   private readonly previousPosition = new Phaser.Math.Vector2(0, 0)
@@ -20,6 +21,29 @@ export class Ball {
     this.position.set(x, y)
     this.previousPosition.set(x, y)
 
+    if (!scene.textures.exists('tennis-ball')) {
+      const size = 40
+      const center = size / 2
+      const radius = 16
+      const graphics = scene.add.graphics()
+      graphics.setVisible(false)
+      graphics.fillStyle(0xcde944, 1)
+      graphics.fillCircle(center, center, radius)
+      graphics.fillStyle(0xe7f87a, 0.42)
+      graphics.fillCircle(center - 4, center - 5, radius * 0.54)
+      graphics.lineStyle(2.6, 0xf8fff3, 0.95)
+      graphics.beginPath()
+      graphics.arc(center - 7, center, 10, -1.02, 1.02, false)
+      graphics.strokePath()
+      graphics.beginPath()
+      graphics.arc(center + 7, center, 10, Math.PI - 1.02, Math.PI + 1.02, false)
+      graphics.strokePath()
+      graphics.lineStyle(1.1, 0x8db132, 0.88)
+      graphics.strokeCircle(center, center, radius - 0.6)
+      graphics.generateTexture('tennis-ball', size, size)
+      graphics.destroy()
+    }
+
     this.shadowVisual = scene.add.ellipse(
       x,
       y,
@@ -28,8 +52,8 @@ export class Ball {
       courtPalette.ballShadow,
       0.28,
     )
-    this.ballVisual = scene.add.circle(x, y, ballTuning.radius, courtPalette.ballFill)
-    this.ballVisual.setStrokeStyle(2, courtPalette.ballOutline, 1)
+    this.ballVisual = scene.add.image(x, y, 'tennis-ball')
+    this.baseVisualScale = (ballTuning.radius * 2) / this.ballVisual.width
     this.syncVisuals()
   }
 
@@ -220,7 +244,7 @@ export class Ball {
     this.shadowVisual.setDepth(this.position.y - 1)
 
     this.ballVisual.setPosition(this.position.x, this.position.y - screenOffsetY)
-    this.ballVisual.setScale(ballScale)
+    this.ballVisual.setScale(this.baseVisualScale * ballScale)
     this.ballVisual.setDepth(this.position.y - screenOffsetY + 1)
   }
 }

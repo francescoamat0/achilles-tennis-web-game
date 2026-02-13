@@ -1,5 +1,5 @@
 export const ballTuning = {
-  radius: 8,
+  radius: 6,
   launchSpeed: 430,
   launchVerticalSpeed: 430,
   gravity: 1340,

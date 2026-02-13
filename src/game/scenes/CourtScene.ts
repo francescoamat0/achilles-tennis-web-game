@@ -464,18 +464,18 @@ export class CourtScene extends Phaser.Scene {
     g.fillStyle(style.skinColor, 1)
     g.fillCircle(handX, handY, 2.2)
 
-    const handleEndX = handX + 7 * racketHandSign
+    const handleEndX = handX + 6 * racketHandSign
     const handleEndY = handY - 8
-    const racketCenterX = handX + 12 * racketHandSign
+    const racketCenterX = handX + 9 * racketHandSign
     const racketCenterY = handY - 15
     g.lineStyle(2.4, style.racketGripColor, 1)
     g.lineBetween(handX, handY, handleEndX, handleEndY)
-    g.lineStyle(2, style.racketFrameColor, 1)
-    g.strokeEllipse(racketCenterX, racketCenterY, 12, 16)
+    g.lineStyle(1.8, style.racketFrameColor, 1)
+    g.strokeEllipse(racketCenterX, racketCenterY, 11, 15)
     g.lineStyle(1, style.racketStringColor, 0.92)
-    g.lineBetween(racketCenterX - 2, racketCenterY - 7, racketCenterX - 2, racketCenterY + 7)
-    g.lineBetween(racketCenterX + 2, racketCenterY - 7, racketCenterX + 2, racketCenterY + 7)
-    g.lineBetween(racketCenterX - 4, racketCenterY, racketCenterX + 4, racketCenterY)
+    g.lineBetween(racketCenterX - 2, racketCenterY - 6, racketCenterX - 2, racketCenterY + 6)
+    g.lineBetween(racketCenterX + 2, racketCenterY - 6, racketCenterX + 2, racketCenterY + 6)
+    g.lineBetween(racketCenterX - 3, racketCenterY, racketCenterX + 3, racketCenterY)
 
     g.fillStyle(style.skinColor, 1)
     g.fillCircle(centerX + bodyShiftX, 14, 7)
@@ -497,12 +497,10 @@ export class CourtScene extends Phaser.Scene {
       const crutchTopY = 23
       const crutchBottomX = centerX + bodyShiftX + 18 * crutchSign
       const crutchBottomY = 52
-      g.lineStyle(2.5, 0xf0f6ff, 1)
+      g.lineStyle(2.4, 0xf0f6ff, 1)
       g.lineBetween(crutchTopX, crutchTopY, crutchBottomX, crutchBottomY)
-      g.lineStyle(2.1, 0xf0f6ff, 1)
-      g.lineBetween(crutchTopX - 3 * crutchSign, crutchTopY + 2, crutchTopX + 3 * crutchSign, crutchTopY + 2)
-      g.lineStyle(1.6, 0xd4e4ff, 1)
-      g.lineBetween(crutchBottomX - 2 * crutchSign, crutchBottomY, crutchBottomX + 2 * crutchSign, crutchBottomY)
+      g.fillStyle(0xf0f6ff, 1)
+      g.fillCircle(crutchTopX, crutchTopY, 1.5)
     }
   }
 
@@ -1195,12 +1193,12 @@ export class CourtScene extends Phaser.Scene {
     const isHitActive = this.player.isHitting() || this.hitFlashRemainingMs > 0
     const lineColor = isHitActive ? courtPalette.hitActive : courtPalette.aimGuide
 
-    this.aimGuide.lineStyle(3, lineColor, 0.95)
+    this.aimGuide.lineStyle(2, lineColor, 0.62)
     this.aimGuide.lineBetween(startX, startY, endX, endY)
-    this.aimGuide.lineStyle(2, courtPalette.playerOutline, 1)
+    this.aimGuide.lineStyle(1.4, courtPalette.playerOutline, 0.72)
     this.aimGuide.strokeCircle(endX, endY, controlsTuning.reticleRadius)
-    this.aimGuide.fillStyle(courtPalette.aimReticle, 0.55)
-    this.aimGuide.fillCircle(endX, endY, controlsTuning.reticleRadius * 0.42)
+    this.aimGuide.fillStyle(courtPalette.aimReticle, 0.3)
+    this.aimGuide.fillCircle(endX, endY, controlsTuning.reticleRadius * 0.34)
   }
 
   private updateHitFlash(deltaMs: number): void {
@@ -1386,12 +1384,17 @@ export class CourtScene extends Phaser.Scene {
 
   private getServeBounds(side: Side, isDeuceCourt: boolean): Phaser.Geom.Rectangle {
     const servePosition = this.getServePosition(side, isDeuceCourt)
-    const width = 74
+    const centerX = worldBounds.width / 2
+    const halfOuterW = courtDimensions.width / 2
+    const sideIsRight = this.isSideOnRightCourt(side, isDeuceCourt)
+    const edgeMargin = 8
+    const sideMinX = sideIsRight ? centerX + 2 : centerX - halfOuterW + edgeMargin
+    const sideMaxX = sideIsRight ? centerX + halfOuterW - edgeMargin : centerX - 2
     const height = 56
-    const minX = Phaser.Math.Clamp(servePosition.x - width / 2, 0, worldBounds.width - width)
     const minY = Phaser.Math.Clamp(servePosition.y - height / 2, 0, worldBounds.height - height)
+    const width = Math.max(32, sideMaxX - sideMinX)
 
-    return new Phaser.Geom.Rectangle(minX, minY, width, height)
+    return new Phaser.Geom.Rectangle(sideMinX, minY, width, height)
   }
 
   private getServePosition(side: Side, isDeuceCourt: boolean): Phaser.Math.Vector2 {
