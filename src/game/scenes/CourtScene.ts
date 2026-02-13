@@ -29,6 +29,7 @@ export class CourtScene extends Phaser.Scene {
   private player!: Player
   private opponent!: Opponent
   private ball!: Ball
+  private arenaTitleText!: Phaser.GameObjects.Text
   private debugText!: Phaser.GameObjects.Text
   private scorePlayerRowBg!: Phaser.GameObjects.Rectangle
   private scoreOpponentRowBg!: Phaser.GameObjects.Rectangle
@@ -161,6 +162,9 @@ export class CourtScene extends Phaser.Scene {
 
     this.opponent.setInjuredMode(enabled)
     this.opponent.setMovementSpeedMultiplier(movementMul)
+    if (this.arenaTitleText) {
+      this.arenaTitleText.setText(this.getArenaTitle())
+    }
 
     if (!isInitial) {
       this.ruleState = enabled ? 'ACHILLES_MODE_ON' : 'ACHILLES_MODE_OFF'
@@ -223,8 +227,8 @@ export class CourtScene extends Phaser.Scene {
     g.fillStyle(0x08153d, 0.95)
     g.fillRoundedRect(centerX - halfOuterW - 132, centerY - halfOuterH - 96, width + 264, 64, 16)
 
-    this.add
-      .text(centerX, centerY - halfOuterH - 82, 'TORINO FINALS NIGHT', {
+    this.arenaTitleText = this.add
+      .text(centerX, centerY - halfOuterH - 82, this.getArenaTitle(), {
         fontFamily: 'monospace',
         fontSize: '20px',
         color: '#dbe8ff',
@@ -1578,6 +1582,10 @@ export class CourtScene extends Phaser.Scene {
   private getServeIsDeuceCourt(): boolean {
     const totalPointsInGame = this.scoring.getPoints('player') + this.scoring.getPoints('opponent')
     return totalPointsInGame % 2 === 0
+  }
+
+  private getArenaTitle(): string {
+    return this.achillesModeEnabled ? "BROKEN ACHILLES' - TORINO FINALS" : 'TORINO FINALS NIGHT'
   }
 
   private getServeAttemptLabel(): string {

@@ -1,5 +1,5 @@
 export const achillesModeTuning = {
-  defaultEnabled: false,
+  defaultEnabled: true,
   movementSpeedMultiplier: 1,
   hitCooldownMultiplier: 1,
   toggleKeyLabel: 'I',
