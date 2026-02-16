@@ -10,6 +10,10 @@ export type GameAction =
   | 'shot_flat'
   | 'shot_topspin'
   | 'shot_slice'
+  | 'spin_adjust_left'
+  | 'spin_adjust_right'
+  | 'pace_modifier'
+  | 'safety_modifier'
   | 'pause'
   | 'toggle_mode'
   | 'toggle_debug'
@@ -25,6 +29,9 @@ export type FrameInputState = {
   toggleDebug: boolean
   shotTypeSelection: ShotType | null
   chargeRatio: number
+  spinAdjust: -1 | 0 | 1
+  paceModifierActive: boolean
+  safetyModifierActive: boolean
 }
 
 export class InputMappingSystem {
@@ -38,6 +45,10 @@ export class InputMappingSystem {
     shotFlat: Phaser.Input.Keyboard.Key
     shotTopspin: Phaser.Input.Keyboard.Key
     shotSlice: Phaser.Input.Keyboard.Key
+    spinAdjustLeft: Phaser.Input.Keyboard.Key
+    spinAdjustRight: Phaser.Input.Keyboard.Key
+    paceModifier: Phaser.Input.Keyboard.Key
+    safetyModifier: Phaser.Input.Keyboard.Key
     pause: Phaser.Input.Keyboard.Key
     toggleMode: Phaser.Input.Keyboard.Key
     toggleDebug: Phaser.Input.Keyboard.Key
@@ -53,6 +64,9 @@ export class InputMappingSystem {
     toggleDebug: false,
     shotTypeSelection: null,
     chargeRatio: 0,
+    spinAdjust: 0,
+    paceModifierActive: false,
+    safetyModifierActive: false,
   }
   private wasPointerDown = false
   private pointerChargeMs = 0
@@ -75,6 +89,10 @@ export class InputMappingSystem {
       shotFlat: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.shotFlat]),
       shotTopspin: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.shotTopspin]),
       shotSlice: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.shotSlice]),
+      spinAdjustLeft: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.spinAdjustLeft]),
+      spinAdjustRight: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.spinAdjustRight]),
+      paceModifier: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.paceModifier]),
+      safetyModifier: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.safetyModifier]),
       pause: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.pause]),
       toggleMode: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.toggleMode]),
       toggleDebug: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[inputTuning.keyboard.toggleDebug]),
@@ -142,6 +160,13 @@ export class InputMappingSystem {
     }
 
     const shotTypeSelection = this.resolveShotSelection(pad)
+    const spinAdjust = this.resolveSpinAdjust(pad)
+    const paceModifierActive =
+      this.keys.paceModifier.isDown ||
+      this.getPadIsDown(pad, inputTuning.gamepad.paceModifierButton)
+    const safetyModifierActive =
+      this.keys.safetyModifier.isDown ||
+      this.getPadIsDown(pad, inputTuning.gamepad.safetyModifierButton)
     const hitTap =
       Phaser.Input.Keyboard.JustDown(this.keys.hit) || this.getPadJustPressed(pad, inputTuning.gamepad.hitButton)
 
@@ -158,6 +183,9 @@ export class InputMappingSystem {
       toggleDebug: Phaser.Input.Keyboard.JustDown(this.keys.toggleDebug),
       shotTypeSelection,
       chargeRatio,
+      spinAdjust,
+      paceModifierActive,
+      safetyModifierActive,
     }
   }
 
@@ -187,6 +215,19 @@ export class InputMappingSystem {
     }
 
     return null
+  }
+
+  private resolveSpinAdjust(pad: Phaser.Input.Gamepad.Gamepad | null): -1 | 0 | 1 {
+    const leftPressed =
+      Phaser.Input.Keyboard.JustDown(this.keys.spinAdjustLeft) ||
+      this.getPadJustPressed(pad, inputTuning.gamepad.spinAdjustLeftButton)
+    const rightPressed =
+      Phaser.Input.Keyboard.JustDown(this.keys.spinAdjustRight) ||
+      this.getPadJustPressed(pad, inputTuning.gamepad.spinAdjustRightButton)
+    if (leftPressed === rightPressed) {
+      return 0
+    }
+    return rightPressed ? 1 : -1
   }
 
   private getPointerAim(playerPosition: Phaser.Math.Vector2): Phaser.Math.Vector2 | null {
@@ -259,5 +300,18 @@ export class InputMappingSystem {
     const wasDown = this.previousPadButtons.get(key) ?? false
     this.previousPadButtons.set(key, isDown)
     return isDown && !wasDown
+  }
+
+  private getPadIsDown(pad: Phaser.Input.Gamepad.Gamepad | null, buttonIndex: number): boolean {
+    if (!pad) {
+      return false
+    }
+
+    const button = pad.buttons[buttonIndex]
+    if (!button) {
+      return false
+    }
+
+    return button.pressed || button.value > 0.2
   }
 }

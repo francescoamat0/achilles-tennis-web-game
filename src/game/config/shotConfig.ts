@@ -87,3 +87,40 @@ export const shotTypeTuning: Record<
     dragMultiplier: 1.06,
   },
 }
+
+export const advancedShotTuning = {
+  spinBiasStep: 0.17,
+  maxSpinBias: 1,
+  paceBoostSpeedMultiplier: 1.08,
+  paceBoostVerticalMultiplier: 0.94,
+  paceBoostExtraJitterDeg: 1.4,
+  safetySpeedMultiplier: 0.93,
+  safetyVerticalMultiplier: 1.12,
+  safetyJitterMultiplier: 0.78,
+  safetySpinMultiplier: 0.9,
+} as const
+
+export const shotSpinTuning: Record<
+  ShotType,
+  { baseTopSpin: number; spinBiasTopSpinInfluence: number }
+> = {
+  flat: {
+    baseTopSpin: 0.06,
+    spinBiasTopSpinInfluence: 0.42,
+  },
+  topspin: {
+    baseTopSpin: 0.92,
+    spinBiasTopSpinInfluence: 0.34,
+  },
+  slice: {
+    baseTopSpin: -0.74,
+    spinBiasTopSpinInfluence: 0.32,
+  },
+}
+
+export const spinControlTuning = {
+  serveTopSpinScale: 0.72,
+  paceTopSpinMultiplier: 1.06,
+  maxTopSpin: 1.3,
+  maxSideSpin: 1.1,
+} as const

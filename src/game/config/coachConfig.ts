@@ -18,7 +18,8 @@ export const coachTuning = {
 } as const
 
 export const coachPromptCopy: Record<CoachPromptId, string> = {
-  start_controls: 'Move WASD / Left stick. Hold click or RT to charge, release to hit. 1/2/3 or X/Y/B: flat, topspin, slice.',
+  start_controls:
+    'Move WASD / Left stick. Hold click or RT to charge, release to hit. 1/2/3 or X/Y/B: flat, topspin, slice. Q backspin bias, E topspin bias, SHIFT adds pace, CTRL adds safety.',
   first_serve_fault: 'Serve fault: use a little less power and target deeper in the service box.',
   net_errors: 'Net errors detected: add lift with topspin (2 or Y).',
   timing_early: 'You are contacting too early. Wait a split-second longer.',

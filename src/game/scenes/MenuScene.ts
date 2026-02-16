@@ -3,7 +3,6 @@ import { worldBounds } from '../config/gameConfig'
 import type { AIDifficulty } from '../config/aiConfig'
 import type { TrajectoryAidIntensity } from '../config/matchConfig'
 import { createDefaultMatchOptions, type MatchOptions } from '../types/MatchOptions'
-import { SettingsPanel } from '../ui/SettingsPanel'
 
 type MenuField =
   | 'start'
@@ -27,7 +26,6 @@ export class MenuScene extends Phaser.Scene {
     'debug',
   ]
   private readonly optionTexts: Phaser.GameObjects.Text[] = []
-  private settingsPanel!: SettingsPanel
   private menuKeys:
     | {
         up: Phaser.Input.Keyboard.Key
@@ -71,8 +69,7 @@ export class MenuScene extends Phaser.Scene {
       this.optionTexts.push(text)
     }
 
-    this.settingsPanel = new SettingsPanel(this, worldBounds.width / 2 + 260, 174, 380)
-    this.settingsPanel.setState(this.options)
+    this.createControlsHelpPanel(worldBounds.width / 2 + 260, 174, 380)
 
     this.add
       .text(
@@ -152,7 +149,6 @@ export class MenuScene extends Phaser.Scene {
       return
     }
 
-    this.settingsPanel.setState(this.options)
     this.refreshTexts()
   }
 
@@ -184,5 +180,36 @@ export class MenuScene extends Phaser.Scene {
     const index = values.indexOf(current)
     const next = (index + direction + values.length) % values.length
     return values[next]
+  }
+
+  private createControlsHelpPanel(x: number, y: number, width: number): void {
+    const height = 236
+    this.add
+      .rectangle(x, y, width, height, 0x04152d, 0.78)
+      .setOrigin(0.5, 0)
+      .setStrokeStyle(1, 0x355a93, 0.9)
+      .setScrollFactor(0)
+    this.add
+      .text(x - width / 2 + 14, y + 10, this.getControlsHelpCopy(), {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#d3e6ff',
+        lineSpacing: 3,
+      })
+      .setScrollFactor(0)
+  }
+
+  private getControlsHelpCopy(): string {
+    return [
+      'MATCH CONTROLS',
+      'Move: WASD   Aim: Mouse',
+      'Hit: Hold click/release or SPACE',
+      'Shots: 1 flat   2 topspin   3 slice',
+      'Q: backspin bias',
+      'E: topspin bias',
+      'SHIFT: pace',
+      'CTRL: safety',
+      'ESC: pause',
+    ].join('\n')
   }
 }

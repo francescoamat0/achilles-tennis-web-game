@@ -18,9 +18,9 @@ Workflow rules:
 ## Milestone Board
 | Milestone | Status | Goal | Acceptance Criteria |
 |---|---|---|---|
-| M0 | REVIEW | Product reset + blueprint baseline | `GAME_BLUEPRINT.md` exists, legacy spec archived, `AGENT.md` updated, build passes, no gameplay changes |
+| M0 | DONE | Product reset + blueprint baseline | `GAME_BLUEPRINT.md` exists, legacy spec archived, `AGENT.md` updated, build passes, no gameplay changes |
 | M1 | DONE | Architecture split | `CourtScene` orchestration-focused and behavior parity preserved |
-| M2 | PLANNED | Ball/shot depth + layered controls | Spin/power/angle outcomes are clear and dependable |
+| M2 | DONE | Ball/shot depth + layered controls | Spin/power/angle outcomes are clear and dependable |
 | M3 | PLANNED | Fair human-like AI | AI follows reaction/commitment constraints and is tactically beatable |
 | M4 | PLANNED | Animation and visual uplift | Character and court presentation reaches polished illustration quality |
 | M5 | PLANNED | Audio uplift | Rich match soundscape with coherent SFX/ambience/music |
@@ -31,9 +31,9 @@ Workflow rules:
 ## Commit Log
 | Milestone | Commit SHA | Commit Message | Date | Notes |
 |---|---|---|---|---|
-| M0 | _pending_ | `chore(m0): establish game blueprint and archive legacy MVP spec` | _pending_ | awaiting review/approval |
-| M1 | _pending_ | _pending_ | _pending_ | |
-| M2 | _pending_ | _pending_ | _pending_ | |
+| M0 | cfb9070 | `chore(m0): establish new blueprint for game expansion beyond MVP and archive legacy MVP specs` | 2026-02-16 | approved and committed |
+| M1 | eeb1651 | `refactor(m1): extract contact, rules, and opponent AI systems from CourtScene` | 2026-02-16 | approved and committed |
+| M2 | _pending_ | `feat(m2): add layered shot shaping, spin feedback, and menu/pause UX refinements` | 2026-02-16 | approved and committed |
 | M3 | _pending_ | _pending_ | _pending_ | |
 | M4 | _pending_ | _pending_ | _pending_ | |
 | M5 | _pending_ | _pending_ | _pending_ | |

@@ -2,9 +2,12 @@ import Phaser from 'phaser'
 import { playerTuning } from '../config/gameConfig'
 import { matchTuning } from '../config/matchConfig'
 import {
+  advancedShotTuning,
   precisionModeTuning,
+  shotSpinTuning,
   shotContextTuning,
   shotTypeTuning,
+  spinControlTuning,
   timingQualityTuning,
   type ShotType,
   type TimingQuality,
@@ -38,6 +41,9 @@ export type StrikeComputationInput = {
   actorSpeed: number
   ballPosition: Phaser.Math.Vector2
   serveAttempt: 1 | 2
+  spinBias: number
+  paceModifierActive: boolean
+  safetyModifierActive: boolean
 }
 
 export type StrikeComputationResult = {
@@ -48,6 +54,8 @@ export type StrikeComputationResult = {
   verticalMultiplier: number
   bounceMultiplier: number
   dragMultiplier: number
+  topSpin: number
+  sideSpin: number
 }
 
 export class ContactSystem {
@@ -76,6 +84,7 @@ export class ContactSystem {
   public computeStrike(input: StrikeComputationInput): StrikeComputationResult {
     const timingProfile = timingQualityTuning[input.timing.quality]
     const shotProfile = shotTypeTuning[input.shotType]
+    const spinProfile = shotSpinTuning[input.shotType]
     const precisionProfile = input.precisionModeEnabled
       ? precisionModeTuning.precision
       : precisionModeTuning.accessible
@@ -110,7 +119,17 @@ export class ContactSystem {
           1,
         ) * shotContextTuning.stretchPenaltyMax
     const contextJitterDeg = (runPenalty + stretchPenalty) * 20
-    const totalJitterDeg = timingJitterDeg * serveJitterScale + input.extraErrorDeg + contextJitterDeg
+    const paceActive = input.paceModifierActive && !input.safetyModifierActive
+    const safetyActive = input.safetyModifierActive && !input.paceModifierActive
+
+    let totalJitterDeg = timingJitterDeg * serveJitterScale + input.extraErrorDeg + contextJitterDeg
+    if (paceActive) {
+      totalJitterDeg += advancedShotTuning.paceBoostExtraJitterDeg
+    }
+    if (safetyActive) {
+      totalJitterDeg *= advancedShotTuning.safetyJitterMultiplier
+    }
+
     const jitterRadians = Phaser.Math.DegToRad(
       Phaser.Math.FloatBetween(-totalJitterDeg, totalJitterDeg),
     )
@@ -153,6 +172,11 @@ export class ContactSystem {
     const launchX = input.actorPosition.x + launchDirection.x * 24
     const launchY = input.actorPosition.y + launchDirection.y * 24
 
+    const paceSpeedMultiplier = paceActive ? advancedShotTuning.paceBoostSpeedMultiplier : 1
+    const safetySpeedMultiplier = safetyActive ? advancedShotTuning.safetySpeedMultiplier : 1
+    const paceVerticalMultiplier = paceActive ? advancedShotTuning.paceBoostVerticalMultiplier : 1
+    const safetyVerticalMultiplier = safetyActive ? advancedShotTuning.safetyVerticalMultiplier : 1
+
     const basePowerMul = input.isServe ? matchTuning.servePowerMultiplier : matchTuning.rallyPowerMultiplier
     const baseVerticalMul = input.isServe
       ? matchTuning.serveVerticalMultiplier
@@ -168,6 +192,24 @@ export class ContactSystem {
         : matchTuning.secondServeVerticalMultiplier
       : 1
     const clampedManualPower = Phaser.Math.Clamp(input.manualPowerMultiplier, 0.78, 1.3)
+    const spinBias = Phaser.Math.Clamp(
+      input.spinBias,
+      -advancedShotTuning.maxSpinBias,
+      advancedShotTuning.maxSpinBias,
+    )
+
+    let topSpin = spinProfile.baseTopSpin + spinBias * spinProfile.spinBiasTopSpinInfluence
+    if (input.isServe) {
+      topSpin *= spinControlTuning.serveTopSpinScale
+    }
+    if (paceActive) {
+      topSpin *= spinControlTuning.paceTopSpinMultiplier
+    } else if (safetyActive) {
+      topSpin *= advancedShotTuning.safetySpinMultiplier
+    }
+    topSpin = Phaser.Math.Clamp(topSpin, -spinControlTuning.maxTopSpin, spinControlTuning.maxTopSpin)
+
+    const sideSpin = 0
 
     return {
       launchX,
@@ -178,14 +220,20 @@ export class ContactSystem {
         powerMultiplier *
         basePowerMul *
         serveAttemptPowerMul *
-        clampedManualPower,
+        clampedManualPower *
+        paceSpeedMultiplier *
+        safetySpeedMultiplier,
       verticalMultiplier:
         shotProfile.verticalMultiplier *
         timingVerticalMultiplier *
         baseVerticalMul *
-        serveAttemptVerticalMul,
+        serveAttemptVerticalMul *
+        paceVerticalMultiplier *
+        safetyVerticalMultiplier,
       bounceMultiplier: shotProfile.bounceMultiplier,
       dragMultiplier: shotProfile.dragMultiplier,
+      topSpin,
+      sideSpin,
     }
   }
 }

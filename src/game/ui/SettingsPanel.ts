@@ -39,6 +39,10 @@ export class SettingsPanel {
     this.container.setVisible(visible)
   }
 
+  public setDepth(depth: number): void {
+    this.container.setDepth(depth)
+  }
+
   public isVisible(): boolean {
     return this.container.visible
   }

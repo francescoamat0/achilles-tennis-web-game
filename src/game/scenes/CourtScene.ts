@@ -9,7 +9,7 @@ import { aiDifficultyTuning, aiTuning, type AIDifficulty, type AIState } from '.
 import { matchTuning, type MatchPhase, type TrajectoryAidIntensity } from '../config/matchConfig'
 import { achillesModeTuning } from '../config/achillesConfig'
 import { ScoringSystem, type Side } from '../systems/ScoringSystem'
-import { type ShotType, type TimingQuality, shotPowerTuning } from '../config/shotConfig'
+import { advancedShotTuning, type ShotType, type TimingQuality, shotPowerTuning } from '../config/shotConfig'
 import { ReadabilitySystem } from '../systems/ReadabilitySystem'
 import { InputMappingSystem, type FrameInputState } from '../systems/InputMappingSystem'
 import { AITacticsSystem } from '../systems/AITacticsSystem'
@@ -52,6 +52,8 @@ export class CourtScene extends Phaser.Scene {
   private scoreOpponentServeDot!: Phaser.GameObjects.Arc
   private aimGuide!: Phaser.GameObjects.Graphics
   private bounceIndicator!: Phaser.GameObjects.Graphics
+  private modifierPromptBg!: Phaser.GameObjects.Rectangle
+  private modifierPromptText!: Phaser.GameObjects.Text
   private matchOptions: MatchOptions = createDefaultMatchOptions()
   private trajectoryAidIntensity: TrajectoryAidIntensity = this.matchOptions.trajectoryAidIntensity
   private precisionModeEnabled = false
@@ -89,6 +91,13 @@ export class CourtScene extends Phaser.Scene {
   private readonly aiPrepareTarget = new Phaser.Math.Vector2()
   private pendingPlayerSwingMs = 0
   private pendingPlayerSwingPowerMul = 1
+  private playerSpinBias = 0
+  private paceModifierActive = false
+  private safetyModifierActive = false
+  private wasPaceModifierActive = false
+  private wasSafetyModifierActive = false
+  private modifierPromptRemainingMs = 0
+  private readonly modifierPromptDurationMs = 1900
   private achillesModeEnabled: boolean = achillesModeTuning.defaultEnabled
 
   private readonly scoring = new ScoringSystem()
@@ -105,6 +114,11 @@ export class CourtScene extends Phaser.Scene {
     this.precisionModeEnabled = this.matchOptions.precisionMode
     this.debugEnabled = this.matchOptions.debugEnabled
     this.isPaused = false
+    this.paceModifierActive = false
+    this.safetyModifierActive = false
+    this.wasPaceModifierActive = false
+    this.wasSafetyModifierActive = false
+    this.modifierPromptRemainingMs = 0
   }
 
   public create(): void {
@@ -141,6 +155,7 @@ export class CourtScene extends Phaser.Scene {
     this.createScoreboardOverlay()
     this.createAimGuide()
     this.createBounceIndicator()
+    this.createModifierPrompt()
     this.setDebugVisibility(this.debugEnabled)
 
     this.beginPoint(true)
@@ -159,6 +174,7 @@ export class CourtScene extends Phaser.Scene {
     if (this.isPaused) {
       this.aimGuide.clear()
       this.resolvePauseMenuInput()
+      this.updateModifierPrompt(delta)
       this.updateCoachPrompt()
       this.updateDebugText()
       this.updateScoreboardText()
@@ -171,6 +187,16 @@ export class CourtScene extends Phaser.Scene {
     if (input.shotTypeSelection) {
       this.player.setSelectedShotType(input.shotTypeSelection)
     }
+    if (input.spinAdjust !== 0) {
+      this.playerSpinBias = Phaser.Math.Clamp(
+        this.playerSpinBias + input.spinAdjust * advancedShotTuning.spinBiasStep,
+        -advancedShotTuning.maxSpinBias,
+        advancedShotTuning.maxSpinBias,
+      )
+    }
+    this.paceModifierActive = input.paceModifierActive
+    this.safetyModifierActive = input.safetyModifierActive
+    this.handleModifierFeedback(input)
     if (input.chargeRelease) {
       this.player.triggerChargeReleaseHit(input.chargeRatio)
     } else if (input.hitTap) {
@@ -212,6 +238,7 @@ export class CourtScene extends Phaser.Scene {
     this.readabilitySystem.render(readabilityBallState, this.trajectoryAidIntensity)
     this.drawAimGuide()
     this.updateBounceIndicator(delta)
+    this.updateModifierPrompt(delta)
     this.updateHitFlash(delta)
     this.updateCoachPrompt()
     this.updateDebugText()
@@ -867,6 +894,91 @@ export class CourtScene extends Phaser.Scene {
     this.bounceIndicator = this.add.graphics()
   }
 
+  private createModifierPrompt(): void {
+    const centerX = worldBounds.width / 2
+    const y = worldBounds.height - 100
+    this.modifierPromptBg = this.add
+      .rectangle(centerX, y, 420, 30, 0x041429, 0.82)
+      .setStrokeStyle(1, 0x89b8ff, 0.9)
+      .setScrollFactor(0)
+      .setDepth(1250)
+      .setVisible(false)
+    this.modifierPromptText = this.add
+      .text(centerX, y, '', {
+        fontFamily: 'monospace',
+        fontSize: '14px',
+        color: '#e9f4ff',
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(1251)
+      .setVisible(false)
+  }
+
+  private handleModifierFeedback(input: FrameInputState): void {
+    if (input.spinAdjust !== 0) {
+      const absPercent = Math.round(Math.abs(this.playerSpinBias) * 100)
+      if (absPercent < 4) {
+        this.showModifierPrompt('spin: neutral', 0x9bcfff)
+      } else if (this.playerSpinBias > 0) {
+        this.showModifierPrompt(`topspin +${absPercent}%`, 0x9bcfff)
+      } else {
+        this.showModifierPrompt(`backspin +${absPercent}%`, 0xb7e5ff)
+      }
+    }
+
+    const paceJustActivated = input.paceModifierActive && !this.wasPaceModifierActive
+    const safetyJustActivated = input.safetyModifierActive && !this.wasSafetyModifierActive
+
+    if (paceJustActivated && safetyJustActivated) {
+      this.showModifierPrompt('pace + safety', 0xd8dd9d)
+    } else if (paceJustActivated) {
+      this.showModifierPrompt('pace: on', 0xffb08d)
+    } else if (safetyJustActivated) {
+      this.showModifierPrompt('safety: on', 0x9fe8c8)
+    }
+
+    if (input.shotTypeSelection) {
+      if (input.shotTypeSelection === 'flat') {
+        this.showModifierPrompt('shot: flat', 0xf6d48a)
+      } else if (input.shotTypeSelection === 'topspin') {
+        this.showModifierPrompt('shot: topspin', 0x9bcfff)
+      } else {
+        this.showModifierPrompt('shot: slice', 0xb7e5ff)
+      }
+    }
+
+    this.wasPaceModifierActive = input.paceModifierActive
+    this.wasSafetyModifierActive = input.safetyModifierActive
+  }
+
+  private showModifierPrompt(message: string, accentColor: number): void {
+    this.modifierPromptText.setText(message)
+    const width = Phaser.Math.Clamp(this.modifierPromptText.width + 30, 320, 760)
+    this.modifierPromptBg.width = width
+    this.modifierPromptBg.setStrokeStyle(1, accentColor, 0.9)
+    this.modifierPromptBg.setVisible(true)
+    this.modifierPromptText.setVisible(true)
+    this.modifierPromptBg.setAlpha(0.82)
+    this.modifierPromptText.setAlpha(1)
+    this.modifierPromptRemainingMs = this.modifierPromptDurationMs
+  }
+
+  private updateModifierPrompt(deltaMs: number): void {
+    if (this.modifierPromptRemainingMs <= 0) {
+      if (this.modifierPromptBg.visible) {
+        this.modifierPromptBg.setVisible(false)
+        this.modifierPromptText.setVisible(false)
+      }
+      return
+    }
+
+    this.modifierPromptRemainingMs = Math.max(0, this.modifierPromptRemainingMs - deltaMs)
+    const ratio = Phaser.Math.Clamp(this.modifierPromptRemainingMs / this.modifierPromptDurationMs, 0, 1)
+    this.modifierPromptBg.setAlpha(0.18 + ratio * 0.64)
+    this.modifierPromptText.setAlpha(ratio)
+  }
+
   private updateDebugText(): void {
     const ballPosition = this.ball.getPosition()
     const ballVelocity = this.ball.getVelocity()
@@ -875,8 +987,9 @@ export class CourtScene extends Phaser.Scene {
       `Phase: ${this.matchPhase} server=${this.serverSide}(${this.getServeAttemptLabel()}) expected=${this.expectedHitter}`,
       `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)}) Aim=${this.player.getAimAngleDegrees().toFixed(1)} deg`,
       `Hit: ${this.getHitStateText()} shot=${this.lastShotType} shotPower=${this.player.getLastHitPowerMultiplier().toFixed(2)} base=${this.player.getShotPowerMultiplier().toFixed(2)} charge=${Math.round(this.player.getChargeRatio() * 100)}% timing=${this.lastTimingQuality}`,
+      `ShotShape: liftBias=${this.playerSpinBias.toFixed(2)} pace=${this.paceModifierActive ? 'on' : 'off'} safety=${this.safetyModifierActive ? 'on' : 'off'}`,
       `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
-      `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)}) bounces=${this.ball.getBounceCount()}`,
+      `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)}) bounces=${this.ball.getBounceCount()} topSpin=${this.ball.getTopSpin().toFixed(2)}`,
       `Rule: ${this.ruleState}`,
       `RuleDetail: ${this.ruleDetail}`,
       `Mode: ${this.achillesModeEnabled ? 'ACHILLES' : 'NORMAL'} (toggle ${achillesModeTuning.toggleKeyLabel})`,
@@ -970,6 +1083,9 @@ export class CourtScene extends Phaser.Scene {
       isServe,
       0,
       this.pendingPlayerSwingPowerMul,
+      this.playerSpinBias,
+      this.paceModifierActive,
+      this.safetyModifierActive,
     )
     this.pendingPlayerSwingMs = 0
     this.pendingPlayerSwingPowerMul = 1
@@ -1052,6 +1168,9 @@ export class CourtScene extends Phaser.Scene {
     isServe: boolean,
     extraErrorDeg: number,
     manualPowerMultiplier = 1,
+    spinBias = 0,
+    paceModifierActive = false,
+    safetyModifierActive = false,
   ): void {
     const actor = side === 'player' ? this.player : this.opponent
     const actorBody = actor.body as Phaser.Physics.Arcade.Body | null
@@ -1069,6 +1188,9 @@ export class CourtScene extends Phaser.Scene {
       actorSpeed,
       ballPosition: this.ball.getPosition(),
       serveAttempt: this.serveAttempt,
+      spinBias,
+      paceModifierActive,
+      safetyModifierActive,
     })
 
     this.ball.launch(
@@ -1079,6 +1201,8 @@ export class CourtScene extends Phaser.Scene {
       strike.verticalMultiplier,
       strike.bounceMultiplier,
       strike.dragMultiplier,
+      strike.topSpin,
+      strike.sideSpin,
     )
     this.audioSystem.emit(isServe ? 'serve_hit' : 'racket_hit')
     if (side === 'player') {
@@ -1309,7 +1433,13 @@ export class CourtScene extends Phaser.Scene {
     const endX = startX + aimDirection.x * controlsTuning.aimLineLength
     const endY = startY + aimDirection.y * controlsTuning.aimLineLength
     const isHitActive = this.player.isHitting() || this.hitFlashRemainingMs > 0
-    const lineColor = isHitActive ? courtPalette.hitActive : courtPalette.aimGuide
+    const lineColor = isHitActive
+      ? courtPalette.hitActive
+      : this.paceModifierActive && !this.safetyModifierActive
+        ? 0xffb08d
+        : this.safetyModifierActive && !this.paceModifierActive
+          ? 0x9fe8c8
+          : courtPalette.aimGuide
 
     this.aimGuide.lineStyle(2, lineColor, 0.62)
     this.aimGuide.lineBetween(startX, startY, endX, endY)

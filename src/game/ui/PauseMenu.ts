@@ -45,30 +45,64 @@ export class PauseMenu {
   private visible = false
 
   constructor(scene: Phaser.Scene) {
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const panelW = 660
+    const panelH = 448
+    const settingsY = centerY - 144
+    const controlsY = centerY + 48
+
     this.panel = scene.add
-      .rectangle(worldBounds.width / 2, worldBounds.height / 2, 560, 332, 0x020f24, 0.92)
-      .setStrokeStyle(2, 0x305694, 0.94)
+      .rectangle(centerX, centerY, panelW, panelH, 0x020f24, 0.94)
+      .setStrokeStyle(2, 0x3a63a9, 0.95)
       .setScrollFactor(0)
+    const panelChrome = scene.add.graphics().setScrollFactor(0)
+    panelChrome.lineStyle(1, 0x274a88, 0.8)
+    panelChrome.strokeRoundedRect(centerX - panelW / 2 + 14, centerY - panelH / 2 + 14, panelW - 28, panelH - 28, 10)
+
     this.title = scene.add
-      .text(worldBounds.width / 2, worldBounds.height / 2 - 144, 'PAUSED', {
+      .text(centerX, centerY - 205, 'PAUSED', {
         fontFamily: 'monospace',
-        fontSize: '30px',
+        fontSize: '34px',
         color: '#f4fbff',
       })
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
-    this.controls = scene.add
-      .text(worldBounds.width / 2 - 258, worldBounds.height / 2 + 66, this.getControlLegend(), {
+    const subtitle = scene.add
+      .text(centerX, centerY - 170, 'Adjust settings or resume match', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#a9c3ea',
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+
+    const controlsBg = scene.add
+      .rectangle(centerX, controlsY, 600, 154, 0x03142d, 0.72)
+      .setOrigin(0.5, 0)
+      .setStrokeStyle(1, 0x355a93, 0.9)
+      .setScrollFactor(0)
+    const controlsTitle = scene.add
+      .text(centerX - 288, controlsY + 8, 'COMMANDS', {
         fontFamily: 'monospace',
         fontSize: '13px',
-        color: '#b2cbef',
-        lineSpacing: 3,
+        color: '#f2f8ff',
       })
       .setScrollFactor(0)
-    this.settingsPanel = new SettingsPanel(scene, worldBounds.width / 2, worldBounds.height / 2 - 90, 510)
+
+    this.controls = scene.add
+      .text(centerX - 288, controlsY + 30, this.getControlLegend(), {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#b2cbef',
+        lineSpacing: 4,
+      })
+      .setScrollFactor(0)
+    this.settingsPanel = new SettingsPanel(scene, centerX, settingsY, 600)
+    this.settingsPanel.setDepth(1410)
 
     this.container = scene.add
-      .container(0, 0, [this.panel, this.title, this.controls])
+      .container(0, 0, [this.panel, panelChrome, this.title, subtitle, controlsBg, controlsTitle, this.controls])
       .setDepth(1400)
       .setVisible(false)
     this.settingsPanel.setVisible(false)
@@ -176,14 +210,12 @@ export class PauseMenu {
 
   private getControlLegend(): string {
     return [
-      '[R/ESC] Resume',
-      '[M] Restart match',
-      '[D] Toggle debug',
-      '[C] Toggle coach hints',
-      '[T] Cycle trajectory aid',
-      '[P] Toggle precision mode',
-      '[1/2] Master -/+   [3/4] SFX -/+',
-      '[5/6] Ambience -/+ [7/8] Music -/+',
+      '[R/ESC] Resume   [M] Restart',
+      '[D] Debug   [C] Coach   [P] Precision   [T] Aid',
+      '[1/2] Master -/+',
+      '[3/4] SFX -/+',
+      '[5/6] Ambience -/+',
+      '[7/8] Music -/+',
     ].join('\n')
   }
 }

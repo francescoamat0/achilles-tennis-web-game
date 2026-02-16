@@ -16,6 +16,8 @@ export class Ball {
   private bouncedThisFrame = false
   private bounceMultiplier = 1
   private dragMultiplier = 1
+  private topSpin = 0
+  private sideSpin = 0
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     this.position.set(x, y)
@@ -65,6 +67,8 @@ export class Ball {
     verticalMultiplier = 1,
     bounceMultiplier = 1,
     dragMultiplier = 1,
+    topSpin = 0,
+    sideSpin = 0,
   ): void {
     this.position.set(originX, originY)
     this.previousPosition.set(originX, originY)
@@ -73,6 +77,8 @@ export class Ball {
     this.bouncedThisFrame = false
     this.bounceMultiplier = bounceMultiplier
     this.dragMultiplier = dragMultiplier
+    this.topSpin = Phaser.Math.Clamp(topSpin, -ballTuning.maxSpin, ballTuning.maxSpin)
+    this.sideSpin = Phaser.Math.Clamp(sideSpin, -ballTuning.maxSpin, ballTuning.maxSpin)
     this.velocity.set(
       direction.x * ballTuning.launchSpeed * speedMultiplier,
       direction.y * ballTuning.launchSpeed * speedMultiplier,
@@ -98,6 +104,8 @@ export class Ball {
     this.bouncedThisFrame = false
     this.bounceMultiplier = 1
     this.dragMultiplier = 1
+    this.topSpin = 0
+    this.sideSpin = 0
     this.syncVisuals()
   }
 
@@ -107,10 +115,19 @@ export class Ball {
     this.previousHeight = this.height
     this.bouncedThisFrame = false
 
-    this.velocity.z -= ballTuning.gravity * deltaSeconds
+    const airDragFactor = Math.max(0, 1 - ballTuning.airDragPerSecond * deltaSeconds)
+    this.velocity.x *= airDragFactor
+    this.velocity.y *= airDragFactor
+    this.velocity.z -= (ballTuning.gravity + this.topSpin * ballTuning.topspinGravityInfluence) * deltaSeconds
+    this.velocity.x += this.sideSpin * ballTuning.sidespinCurveInfluence * deltaSeconds
+
     this.position.x += this.velocity.x * deltaSeconds
     this.position.y += this.velocity.y * deltaSeconds
     this.height += this.velocity.z * deltaSeconds
+
+    const spinDecay = Phaser.Math.Clamp(ballTuning.spinDecayAirPerSecond * deltaSeconds, 0, 1)
+    this.topSpin = Phaser.Math.Linear(this.topSpin, 0, spinDecay)
+    this.sideSpin = Phaser.Math.Linear(this.sideSpin, 0, spinDecay)
 
     const touchedGround = this.height <= 0 && this.previousHeight > 0
     if (touchedGround) {
@@ -125,6 +142,17 @@ export class Ball {
       }
       this.velocity.x *= ballTuning.groundDrag * this.dragMultiplier
       this.velocity.y *= ballTuning.groundDrag * this.dragMultiplier
+
+      const bounceSpeedMul = Phaser.Math.Clamp(
+        1 + this.topSpin * ballTuning.topspinBounceSpeedFactor,
+        0.72,
+        1.28,
+      )
+      this.velocity.x *= bounceSpeedMul
+      this.velocity.y *= bounceSpeedMul
+      this.velocity.x += this.sideSpin * ballTuning.sidespinBounceKick
+      this.topSpin *= ballTuning.spinDecayOnBounce
+      this.sideSpin *= ballTuning.spinDecayOnBounce
     } else if (this.height < 0) {
       this.height = 0
     }
@@ -169,6 +197,14 @@ export class Ball {
     return this.lastBouncePosition.clone()
   }
 
+  public getTopSpin(): number {
+    return this.topSpin
+  }
+
+  public getSideSpin(): number {
+    return this.sideSpin
+  }
+
   public resolveNetCollision(
     netY: number,
     netHalfThickness: number,
@@ -197,6 +233,8 @@ export class Ball {
     this.velocity.y *= -bounceDampingY
     this.velocity.x *= bounceDampingX
     this.velocity.z *= bounceDampingZ
+    this.topSpin *= 0.62
+    this.sideSpin *= 0.62
     if (this.velocity.z < minNetPopHeight) {
       this.velocity.z = minNetPopHeight
     }

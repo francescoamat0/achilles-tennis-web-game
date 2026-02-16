@@ -6,6 +6,10 @@ export type InputAction =
   | 'shot_flat'
   | 'shot_topspin'
   | 'shot_slice'
+  | 'spin_adjust_left'
+  | 'spin_adjust_right'
+  | 'pace_modifier'
+  | 'safety_modifier'
   | 'pause'
   | 'toggle_mode'
   | 'toggle_debug'
@@ -20,6 +24,10 @@ export const inputTuning = {
     shotFlat: 'ONE',
     shotTopspin: 'TWO',
     shotSlice: 'THREE',
+    spinAdjustLeft: 'Q',
+    spinAdjustRight: 'E',
+    paceModifier: 'SHIFT',
+    safetyModifier: 'CTRL',
     pause: 'ESC',
     toggleMode: 'I',
     toggleDebug: 'F3',
@@ -34,6 +42,10 @@ export const inputTuning = {
     shotFlatButton: 2,
     shotTopspinButton: 3,
     shotSliceButton: 1,
+    spinAdjustLeftButton: 4,
+    spinAdjustRightButton: 5,
+    paceModifierButton: 6,
+    safetyModifierButton: 10,
     pauseButton: 9,
     deadzone: 0.24,
     aimDeadzone: 0.2,
