@@ -18,6 +18,8 @@ export type OpponentAIStateData = {
   aiTargetRefreshRemainingMs: number
   aiPrepareArmed: boolean
   aiPrepareTarget: Phaser.Math.Vector2
+  aiCommitLockRemainingMs: number
+  aiRecoveryRemainingMs: number
 }
 
 export type OpponentAIStrikeCommand = {
@@ -76,17 +78,21 @@ export class OpponentAISystem {
       aiTargetRefreshRemainingMs: input.state.aiTargetRefreshRemainingMs,
       aiPrepareArmed: input.state.aiPrepareArmed,
       aiPrepareTarget: input.state.aiPrepareTarget.clone(),
+      aiCommitLockRemainingMs: Math.max(0, input.state.aiCommitLockRemainingMs - input.deltaMs),
+      aiRecoveryRemainingMs: Math.max(0, input.state.aiRecoveryRemainingMs - input.deltaMs),
     }
+    const moveSpeed = profile.moveSpeed * this.getRecoveryMoveScale(nextState.aiRecoveryRemainingMs)
 
     if (input.expectedHitter !== 'opponent' || input.matchPhase === 'between_points') {
       nextState.aiState = 'reposition'
       nextState.aiReactionRemainingMs = 0
       nextState.aiTargetRefreshRemainingMs = 0
       nextState.aiPrepareArmed = false
+      nextState.aiCommitLockRemainingMs = 0
       return {
         state: nextState,
         moveTarget: input.homeTarget.clone(),
-        moveSpeed: profile.moveSpeed,
+        moveSpeed,
         strike: null,
         aiMiss: false,
       }
@@ -106,7 +112,7 @@ export class OpponentAISystem {
         return {
           state: nextState,
           moveTarget: servePosition,
-          moveSpeed: profile.moveSpeed,
+          moveSpeed,
           strike: null,
           aiMiss: false,
         }
@@ -123,11 +129,13 @@ export class OpponentAISystem {
         input.serveAttempt === 1 ? aiTuning.servePowerMultiplierFirst : aiTuning.servePowerMultiplierSecond
       const skillMul = this.tactics.getDifficultySkillMultiplier(input.difficulty)
       nextState.aiPrepareArmed = false
+      nextState.aiCommitLockRemainingMs = 0
+      nextState.aiRecoveryRemainingMs = aiTuning.recoveryPenaltyMs * 0.6
 
       return {
         state: nextState,
         moveTarget: servePosition,
-        moveSpeed: profile.moveSpeed,
+        moveSpeed,
         strike: {
           direction,
           shotType: 'flat',
@@ -145,10 +153,11 @@ export class OpponentAISystem {
       nextState.aiState = 'reposition'
       nextState.aiReactionRemainingMs = 0
       nextState.aiPrepareArmed = false
+      nextState.aiCommitLockRemainingMs = 0
       return {
         state: nextState,
         moveTarget: input.homeTarget.clone(),
-        moveSpeed: profile.moveSpeed,
+        moveSpeed,
         strike: null,
         aiMiss: false,
       }
@@ -160,7 +169,7 @@ export class OpponentAISystem {
     }
 
     nextState.aiTargetRefreshRemainingMs -= input.deltaMs
-    if (nextState.aiTargetRefreshRemainingMs <= 0) {
+    if (nextState.aiTargetRefreshRemainingMs <= 0 && nextState.aiCommitLockRemainingMs <= 0) {
       nextState.aiPrepareTarget = this.tactics.getPrepareTarget({
         difficulty: input.difficulty,
         ballPosition: input.ballPosition,
@@ -170,6 +179,9 @@ export class OpponentAISystem {
         netY: worldBounds.height / 2,
       })
       nextState.aiTargetRefreshRemainingMs = aiTuning.prepareTargetRefreshMs
+      nextState.aiCommitLockRemainingMs = aiTuning.prepareCommitLockMs
+    } else if (nextState.aiTargetRefreshRemainingMs <= 0) {
+      nextState.aiTargetRefreshRemainingMs = 30
     }
 
     nextState.aiReactionRemainingMs = Math.max(0, nextState.aiReactionRemainingMs - input.deltaMs)
@@ -177,18 +189,25 @@ export class OpponentAISystem {
       return {
         state: nextState,
         moveTarget: nextState.aiPrepareTarget.clone(),
-        moveSpeed: profile.moveSpeed,
+        moveSpeed,
         strike: null,
         aiMiss: false,
       }
     }
 
     nextState.aiState = 'hit'
-    if (Math.random() < profile.missChance) {
+    const offBalanceRatio = this.getOffBalanceRatio(input.opponentPosition, nextState.aiPrepareTarget)
+    const missChance = Phaser.Math.Clamp(
+      profile.missChance + offBalanceRatio * aiTuning.offBalanceMissChanceMax,
+      0,
+      0.9,
+    )
+    if (Math.random() < missChance) {
+      nextState.aiRecoveryRemainingMs = aiTuning.recoveryPenaltyMs
       return {
         state: nextState,
         moveTarget: nextState.aiPrepareTarget.clone(),
-        moveSpeed: profile.moveSpeed,
+        moveSpeed,
         strike: null,
         aiMiss: true,
       }
@@ -205,21 +224,56 @@ export class OpponentAISystem {
       shotDecision.target.x - input.opponentPosition.x,
       shotDecision.target.y - input.opponentPosition.y,
     ).normalize()
+    const offBalancePowerMul = 1 - offBalanceRatio * aiTuning.offBalancePowerPenaltyMax
+    const offBalanceErrorMul = Phaser.Math.Linear(1, 1.6, offBalanceRatio)
+
     nextState.aiPrepareArmed = false
+    nextState.aiCommitLockRemainingMs = 0
+    nextState.aiRecoveryRemainingMs = aiTuning.recoveryPenaltyMs
 
     return {
       state: nextState,
       moveTarget: nextState.aiPrepareTarget.clone(),
-      moveSpeed: profile.moveSpeed,
+      moveSpeed,
       strike: {
         direction: targetVector,
         shotType: shotDecision.shotType,
         isServe: false,
-        extraErrorDeg: profile.errorDeg * 0.45 * shotDecision.errorMultiplier,
-        manualPowerMultiplier: shotDecision.powerMultiplier,
-        timingSeverity: 0.2,
+        extraErrorDeg: profile.errorDeg * 0.45 * shotDecision.errorMultiplier * offBalanceErrorMul,
+        manualPowerMultiplier: shotDecision.powerMultiplier * offBalancePowerMul,
+        timingSeverity: 0.2 + offBalanceRatio * 0.2,
       },
       aiMiss: false,
     }
+  }
+
+  private getRecoveryMoveScale(recoveryRemainingMs: number): number {
+    if (recoveryRemainingMs <= 0) {
+      return 1
+    }
+
+    const ratio = Phaser.Math.Clamp(recoveryRemainingMs / aiTuning.recoveryPenaltyMs, 0, 1)
+    return 1 - ratio * aiTuning.recoveryMovePenaltyAtPeak
+  }
+
+  private getOffBalanceRatio(
+    opponentPosition: Phaser.Math.Vector2,
+    prepareTarget: Phaser.Math.Vector2,
+  ): number {
+    const distance = Phaser.Math.Distance.Between(
+      opponentPosition.x,
+      opponentPosition.y,
+      prepareTarget.x,
+      prepareTarget.y,
+    )
+    if (distance <= aiTuning.offBalanceDistance) {
+      return 0
+    }
+
+    return Phaser.Math.Clamp(
+      (distance - aiTuning.offBalanceDistance) / aiTuning.offBalanceDistance,
+      0,
+      1,
+    )
   }
 }

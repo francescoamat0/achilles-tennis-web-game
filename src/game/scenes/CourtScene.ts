@@ -88,6 +88,8 @@ export class CourtScene extends Phaser.Scene {
   private aiReactionRemainingMs = 0
   private aiTargetRefreshRemainingMs = 0
   private aiPrepareArmed = false
+  private aiCommitLockRemainingMs = 0
+  private aiRecoveryRemainingMs = 0
   private readonly aiPrepareTarget = new Phaser.Math.Vector2()
   private pendingPlayerSwingMs = 0
   private pendingPlayerSwingPowerMul = 1
@@ -1125,6 +1127,8 @@ export class CourtScene extends Phaser.Scene {
         aiReactionRemainingMs: this.aiReactionRemainingMs,
         aiTargetRefreshRemainingMs: this.aiTargetRefreshRemainingMs,
         aiPrepareArmed: this.aiPrepareArmed,
+        aiCommitLockRemainingMs: this.aiCommitLockRemainingMs,
+        aiRecoveryRemainingMs: this.aiRecoveryRemainingMs,
         aiPrepareTarget: this.aiPrepareTarget,
       },
     })
@@ -1133,6 +1137,8 @@ export class CourtScene extends Phaser.Scene {
     this.aiReactionRemainingMs = aiStep.state.aiReactionRemainingMs
     this.aiTargetRefreshRemainingMs = aiStep.state.aiTargetRefreshRemainingMs
     this.aiPrepareArmed = aiStep.state.aiPrepareArmed
+    this.aiCommitLockRemainingMs = aiStep.state.aiCommitLockRemainingMs
+    this.aiRecoveryRemainingMs = aiStep.state.aiRecoveryRemainingMs
     this.aiPrepareTarget.copy(aiStep.state.aiPrepareTarget)
 
     this.opponent.moveToward(
@@ -1325,6 +1331,8 @@ export class CourtScene extends Phaser.Scene {
     this.aiState = 'reposition'
     this.aiReactionRemainingMs = 0
     this.aiTargetRefreshRemainingMs = 0
+    this.aiCommitLockRemainingMs = 0
+    this.aiRecoveryRemainingMs = 0
     this.audioSystem.emit('point_win')
     this.coachingSystem.pushEvent({ type: 'point_reset' }, this.time.now)
 
@@ -1385,6 +1393,8 @@ export class CourtScene extends Phaser.Scene {
     this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
     this.aiTargetRefreshRemainingMs = 0
     this.aiPrepareArmed = false
+    this.aiCommitLockRemainingMs = 0
+    this.aiRecoveryRemainingMs = 0
     this.aiState = 'reposition'
   }
 
