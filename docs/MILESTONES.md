@@ -19,7 +19,7 @@ Workflow rules:
 | Milestone | Status | Goal | Acceptance Criteria |
 |---|---|---|---|
 | M0 | REVIEW | Product reset + blueprint baseline | `GAME_BLUEPRINT.md` exists, legacy spec archived, `AGENT.md` updated, build passes, no gameplay changes |
-| M1 | PLANNED | Architecture split | `CourtScene` orchestration-focused and behavior parity preserved |
+| M1 | DONE | Architecture split | `CourtScene` orchestration-focused and behavior parity preserved |
 | M2 | PLANNED | Ball/shot depth + layered controls | Spin/power/angle outcomes are clear and dependable |
 | M3 | PLANNED | Fair human-like AI | AI follows reaction/commitment constraints and is tactically beatable |
 | M4 | PLANNED | Animation and visual uplift | Character and court presentation reaches polished illustration quality |
