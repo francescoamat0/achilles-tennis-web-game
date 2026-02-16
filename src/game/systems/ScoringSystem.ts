@@ -19,6 +19,12 @@ export class ScoringSystem {
   private games: Record<Side, number> = { player: 0, opponent: 0 }
   private setWinner: Side | null = null
 
+  public reset(): void {
+    this.points = { player: 0, opponent: 0 }
+    this.games = { player: 0, opponent: 0 }
+    this.setWinner = null
+  }
+
   public awardPoint(side: Side): ScoringEvent {
     if (this.setWinner) {
       return { pointWinner: side, gameWinner: null, setWinner: this.setWinner }

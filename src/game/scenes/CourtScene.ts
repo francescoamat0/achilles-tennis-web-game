@@ -6,16 +6,27 @@ import { courtDimensions, courtPalette, playerTuning, worldBounds } from '../con
 import { controlsTuning } from '../config/controlsConfig'
 import { rulesTuning } from '../config/rulesConfig'
 import { aiDifficultyTuning, aiTuning, type AIDifficulty, type AIState } from '../config/aiConfig'
-import { ballTuning } from '../config/ballConfig'
-import { matchTuning, type MatchPhase } from '../config/matchConfig'
+import { matchTuning, type MatchPhase, type TrajectoryAidIntensity } from '../config/matchConfig'
 import { achillesModeTuning } from '../config/achillesConfig'
 import { ScoringSystem, type Side } from '../systems/ScoringSystem'
 import {
+  precisionModeTuning,
+  shotContextTuning,
   type ShotType,
   type TimingQuality,
   shotTypeTuning,
   timingQualityTuning,
+  shotPowerTuning,
 } from '../config/shotConfig'
+import { ReadabilitySystem } from '../systems/ReadabilitySystem'
+import { InputMappingSystem, type FrameInputState } from '../systems/InputMappingSystem'
+import { AITacticsSystem } from '../systems/AITacticsSystem'
+import { CoachingSystem } from '../systems/CoachingSystem'
+import { CoachOverlay } from '../ui/CoachOverlay'
+import { PauseMenu, type PauseMenuAction } from '../ui/PauseMenu'
+import { AudioSystem } from '../systems/AudioSystem'
+import { createDefaultMatchOptions, type MatchOptions } from '../types/MatchOptions'
+import type { AudioMixState } from '../config/audioConfig'
 
 type ServiceBox = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right'
 
@@ -29,6 +40,14 @@ export class CourtScene extends Phaser.Scene {
   private player!: Player
   private opponent!: Opponent
   private ball!: Ball
+  private inputMapping!: InputMappingSystem
+  private readabilitySystem!: ReadabilitySystem
+  private aiTacticsSystem!: AITacticsSystem
+  private coachingSystem!: CoachingSystem
+  private coachOverlay!: CoachOverlay
+  private pauseMenu!: PauseMenu
+  private audioSystem!: AudioSystem
+  private debugPanel!: Phaser.GameObjects.Rectangle
   private arenaTitleText!: Phaser.GameObjects.Text
   private debugText!: Phaser.GameObjects.Text
   private scorePlayerRowBg!: Phaser.GameObjects.Rectangle
@@ -43,6 +62,11 @@ export class CourtScene extends Phaser.Scene {
   private scoreOpponentServeDot!: Phaser.GameObjects.Arc
   private aimGuide!: Phaser.GameObjects.Graphics
   private bounceIndicator!: Phaser.GameObjects.Graphics
+  private matchOptions: MatchOptions = createDefaultMatchOptions()
+  private trajectoryAidIntensity: TrajectoryAidIntensity = this.matchOptions.trajectoryAidIntensity
+  private precisionModeEnabled = false
+  private isPaused = false
+  private debugEnabled = true
   private hitFlashRemainingMs = 0
   private bounceFlashMs = 0
   private readonly lastBounceVisualPoint = new Phaser.Math.Vector2()
@@ -76,7 +100,6 @@ export class CourtScene extends Phaser.Scene {
   private pendingPlayerSwingMs = 0
   private pendingPlayerSwingPowerMul = 1
   private achillesModeEnabled: boolean = achillesModeTuning.defaultEnabled
-  private achillesToggleKey: Phaser.Input.Keyboard.Key | null = null
 
   private readonly scoring = new ScoringSystem()
 
@@ -84,7 +107,18 @@ export class CourtScene extends Phaser.Scene {
     super('CourtScene')
   }
 
+  public init(data?: { options?: MatchOptions }): void {
+    this.matchOptions = data?.options ? { ...data.options, audioMix: { ...data.options.audioMix } } : createDefaultMatchOptions()
+    this.aiDifficulty = this.matchOptions.difficulty
+    this.achillesModeEnabled = this.matchOptions.achillesMode
+    this.trajectoryAidIntensity = this.matchOptions.trajectoryAidIntensity
+    this.precisionModeEnabled = this.matchOptions.precisionMode
+    this.debugEnabled = this.matchOptions.debugEnabled
+    this.isPaused = false
+  }
+
   public create(): void {
+    this.scoring.reset()
     this.physics.world.setBounds(0, 0, worldBounds.width, worldBounds.height)
     this.playerMovementBounds = this.getPlayerMovementBounds()
     this.opponentMovementBounds = this.getOpponentMovementBounds()
@@ -96,11 +130,15 @@ export class CourtScene extends Phaser.Scene {
     this.player = new Player(this, worldBounds.width / 2, worldBounds.height - 180)
     this.opponent = new Opponent(this, worldBounds.width / 2, worldBounds.height / 2 - aiTuning.homeYOffset)
     this.ball = new Ball(this, worldBounds.width / 2, worldBounds.height - 250)
-
-    const keyboard = this.input.keyboard
-    if (keyboard) {
-      this.achillesToggleKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.I)
-    }
+    this.inputMapping = new InputMappingSystem(this)
+    this.readabilitySystem = new ReadabilitySystem(this)
+    this.aiTacticsSystem = new AITacticsSystem()
+    this.coachingSystem = new CoachingSystem()
+    this.coachOverlay = new CoachOverlay(this)
+    this.pauseMenu = new PauseMenu(this)
+    this.audioSystem = new AudioSystem(this)
+    this.audioSystem.setMix(this.matchOptions.audioMix)
+    this.coachingSystem.setEnabled(this.matchOptions.coachHints)
     this.applyAchillesMode(this.achillesModeEnabled, true)
 
     this.cameras.main.setBounds(0, 0, worldBounds.width, worldBounds.height)
@@ -110,12 +148,42 @@ export class CourtScene extends Phaser.Scene {
     this.createScoreboardOverlay()
     this.createAimGuide()
     this.createBounceIndicator()
+    this.setDebugVisibility(this.debugEnabled)
 
     this.beginPoint(true)
+    this.coachingSystem.pushEvent({ type: 'match_start' }, this.time.now)
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.audioSystem.destroy()
+    })
   }
 
   public update(_: number, delta: number): void {
-    this.handleAchillesToggleInput()
+    this.player.clearFrameFlags()
+    this.inputMapping.update(delta, new Phaser.Math.Vector2(this.player.x, this.player.y), shotPowerTuning.holdMaxMs)
+    const input = this.inputMapping.getFrameInput()
+    this.handleGlobalInput(input)
+
+    if (this.isPaused) {
+      this.aimGuide.clear()
+      this.resolvePauseMenuInput()
+      this.updateCoachPrompt()
+      this.updateDebugText()
+      this.updateScoreboardText()
+      return
+    }
+
+    this.player.setMoveIntent(input.move)
+    this.player.setAimDirection(input.aimDirection)
+    this.player.setChargeState(!input.chargeRelease && input.chargeRatio > 0, input.chargeRatio)
+    if (input.shotTypeSelection) {
+      this.player.setSelectedShotType(input.shotTypeSelection)
+    }
+    if (input.chargeRelease) {
+      this.player.triggerChargeReleaseHit(input.chargeRatio)
+    } else if (input.hitTap) {
+      this.player.triggerTapHit()
+    }
+
     this.player.update(delta)
 
     if (this.matchPhase === 'between_points') {
@@ -135,23 +203,169 @@ export class CourtScene extends Phaser.Scene {
       }
     }
 
+    this.audioSystem.update(delta)
+    const readabilityBallState = {
+      position: this.ball.getPosition(),
+      velocity: this.ball.getVelocity(),
+      height: this.ball.getHeight(),
+      active: this.shotActive,
+      bouncedThisFrame: this.ball.didBounceThisFrame(),
+      lastBouncePosition: this.ball.getLastBouncePosition(),
+    }
+    this.readabilitySystem.update(delta, readabilityBallState, {
+      aidIntensity: this.trajectoryAidIntensity,
+      isInsidePlayableArea: (point) => this.isInsideSinglesCourt(point),
+    })
+    this.readabilitySystem.render(readabilityBallState, this.trajectoryAidIntensity)
     this.drawAimGuide()
     this.updateBounceIndicator(delta)
     this.updateHitFlash(delta)
+    this.updateCoachPrompt()
     this.updateDebugText()
     this.updateScoreboardText()
   }
 
-  private handleAchillesToggleInput(): void {
-    if (!this.achillesToggleKey || !Phaser.Input.Keyboard.JustDown(this.achillesToggleKey)) {
+  private handleGlobalInput(input: FrameInputState): void {
+    if (input.toggleMode) {
+      this.applyAchillesMode(!this.achillesModeEnabled, false)
+    }
+
+    if (input.toggleDebug) {
+      this.debugEnabled = !this.debugEnabled
+      this.matchOptions.debugEnabled = this.debugEnabled
+      this.setDebugVisibility(this.debugEnabled)
+    }
+
+    if (!input.pause) {
       return
     }
 
-    this.applyAchillesMode(!this.achillesModeEnabled, false)
+    if (this.pauseMenu.isOpen()) {
+      this.isPaused = false
+      this.pauseMenu.close()
+      this.physics.world.resume()
+      this.audioSystem.emit('pause_close')
+    } else {
+      this.isPaused = true
+      this.physics.world.pause()
+      this.player.setMoveIntent(new Phaser.Math.Vector2())
+      this.opponent.stopMovement()
+      this.pauseMenu.open(this.matchOptions)
+      this.audioSystem.emit('pause_open')
+    }
+  }
+
+  private resolvePauseMenuInput(): void {
+    const action = this.pauseMenu.resolveAction()
+    if (!action) {
+      return
+    }
+    this.audioSystem.emit('ui_confirm')
+    this.applyPauseAction(action)
+    if (action !== 'restart') {
+      this.pauseMenu.refresh(this.matchOptions)
+    }
+  }
+
+  private applyPauseAction(action: PauseMenuAction): void {
+    const adjustMix = (channel: keyof AudioMixState, delta: number): void => {
+      this.matchOptions.audioMix[channel] = Phaser.Math.Clamp(this.matchOptions.audioMix[channel] + delta, 0, 1)
+      this.audioSystem.setMix(this.matchOptions.audioMix)
+    }
+
+    if (action === 'resume') {
+      this.isPaused = false
+      this.pauseMenu.close()
+      this.physics.world.resume()
+      this.audioSystem.emit('pause_close')
+      return
+    }
+    if (action === 'restart') {
+      this.scene.restart({ options: this.matchOptions })
+      return
+    }
+    if (action === 'toggle_debug') {
+      this.debugEnabled = !this.debugEnabled
+      this.matchOptions.debugEnabled = this.debugEnabled
+      this.setDebugVisibility(this.debugEnabled)
+      return
+    }
+    if (action === 'toggle_coach') {
+      this.matchOptions.coachHints = !this.matchOptions.coachHints
+      this.coachingSystem.setEnabled(this.matchOptions.coachHints)
+      return
+    }
+    if (action === 'toggle_precision') {
+      this.matchOptions.precisionMode = !this.matchOptions.precisionMode
+      this.precisionModeEnabled = this.matchOptions.precisionMode
+      return
+    }
+    if (action === 'cycle_trajectory') {
+      this.matchOptions.trajectoryAidIntensity = this.cycleTrajectoryAid(this.matchOptions.trajectoryAidIntensity)
+      this.trajectoryAidIntensity = this.matchOptions.trajectoryAidIntensity
+      return
+    }
+    if (action === 'mix_master_up') {
+      adjustMix('master', 0.04)
+      return
+    }
+    if (action === 'mix_master_down') {
+      adjustMix('master', -0.04)
+      return
+    }
+    if (action === 'mix_sfx_up') {
+      adjustMix('sfx', 0.04)
+      return
+    }
+    if (action === 'mix_sfx_down') {
+      adjustMix('sfx', -0.04)
+      return
+    }
+    if (action === 'mix_ambience_up') {
+      adjustMix('ambience', 0.04)
+      return
+    }
+    if (action === 'mix_ambience_down') {
+      adjustMix('ambience', -0.04)
+      return
+    }
+    if (action === 'mix_music_up') {
+      adjustMix('music', 0.04)
+      return
+    }
+    if (action === 'mix_music_down') {
+      adjustMix('music', -0.04)
+    }
+  }
+
+  private setDebugVisibility(enabled: boolean): void {
+    if (this.debugPanel) {
+      this.debugPanel.setVisible(enabled)
+    }
+    if (this.debugText) {
+      this.debugText.setVisible(enabled)
+    }
+  }
+
+  private updateCoachPrompt(): void {
+    if (!this.matchOptions.coachHints || this.isPaused) {
+      this.coachOverlay.setPrompt(null)
+      return
+    }
+
+    const prompt = this.coachingSystem.getActivePrompt(this.time.now)
+    this.coachOverlay.setPrompt(prompt ? prompt.text : null)
+  }
+
+  private cycleTrajectoryAid(current: TrajectoryAidIntensity): TrajectoryAidIntensity {
+    if (current === 'off') return 'normal'
+    if (current === 'normal') return 'high'
+    return 'off'
   }
 
   private applyAchillesMode(enabled: boolean, isInitial: boolean): void {
     this.achillesModeEnabled = enabled
+    this.matchOptions.achillesMode = enabled
 
     const movementMul = enabled ? achillesModeTuning.movementSpeedMultiplier : 1
     const hitCooldownMul = enabled ? achillesModeTuning.hitCooldownMultiplier : 1
@@ -509,10 +723,10 @@ export class CourtScene extends Phaser.Scene {
     const panelHeight = 162
     const panelX = worldBounds.width - panelWidth - 16
     const panelY = 14
-    const panel = this.add.rectangle(panelX, panelY, panelWidth, panelHeight, 0x0f1b18, 0.76)
-    panel.setOrigin(0, 0)
-    panel.setStrokeStyle(2, 0x2a4e45, 1)
-    panel.setScrollFactor(0)
+    this.debugPanel = this.add.rectangle(panelX, panelY, panelWidth, panelHeight, 0x0f1b18, 0.76)
+    this.debugPanel.setOrigin(0, 0)
+    this.debugPanel.setStrokeStyle(2, 0x2a4e45, 1)
+    this.debugPanel.setScrollFactor(0)
 
     this.debugText = this.add
       .text(panelX + 8, panelY + 8, '', {
@@ -673,7 +887,8 @@ export class CourtScene extends Phaser.Scene {
       `Rule: ${this.ruleState}`,
       `RuleDetail: ${this.ruleDetail}`,
       `Mode: ${this.achillesModeEnabled ? 'ACHILLES' : 'NORMAL'} (toggle ${achillesModeTuning.toggleKeyLabel})`,
-      `AI: ${this.aiState} (${this.aiDifficulty}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
+      `Assist: aid=${this.trajectoryAidIntensity} precision=${this.precisionModeEnabled ? 'on' : 'off'} pause=${this.isPaused ? 'on' : 'off'}`,
+      `AI: ${this.aiState} (${this.aiDifficulty}/${this.aiTacticsSystem.getCurrentProfile()}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
     ])
   }
 
@@ -769,6 +984,11 @@ export class CourtScene extends Phaser.Scene {
 
   private updateOpponentAI(deltaMs: number): void {
     const profile = aiDifficultyTuning[this.aiDifficulty]
+    this.aiTacticsSystem.updateProfile(deltaMs, this.aiDifficulty, {
+      playerPoints: this.scoring.getPoints('player'),
+      opponentPoints: this.scoring.getPoints('opponent'),
+      serverSide: this.serverSide,
+    })
     const homeTarget = new Phaser.Math.Vector2(
       worldBounds.width / 2 + aiTuning.homeXOffset,
       this.opponentMovementBounds.top + aiTuning.defendDepthFromTop,
@@ -819,6 +1039,7 @@ export class CourtScene extends Phaser.Scene {
         this.serveAttempt === 1 ? aiTuning.serveErrorMultiplierFirst : aiTuning.serveErrorMultiplierSecond
       const servePowerMultiplier =
         this.serveAttempt === 1 ? aiTuning.servePowerMultiplierFirst : aiTuning.servePowerMultiplierSecond
+      const skillMul = this.aiTacticsSystem.getDifficultySkillMultiplier(this.aiDifficulty)
       this.executeStrike(
         'opponent',
         direction,
@@ -826,7 +1047,7 @@ export class CourtScene extends Phaser.Scene {
         { quality: 'perfect', severity: 0, delta: 0 },
         true,
         profile.errorDeg * serveErrorMultiplier,
-        servePowerMultiplier,
+        servePowerMultiplier * skillMul,
       )
       this.aiPrepareArmed = false
       return
@@ -857,7 +1078,16 @@ export class CourtScene extends Phaser.Scene {
 
     this.aiTargetRefreshRemainingMs -= deltaMs
     if (this.aiTargetRefreshRemainingMs <= 0) {
-      this.aiPrepareTarget.copy(this.getPredictedInterceptTarget(ballPosition, ballVelocity))
+      this.aiPrepareTarget.copy(
+        this.aiTacticsSystem.getPrepareTarget({
+          difficulty: this.aiDifficulty,
+          ballPosition,
+          ballVelocity,
+          ballHeight: this.ball.getHeight(),
+          opponentBounds: this.opponentMovementBounds,
+          netY: worldBounds.height / 2,
+        }),
+      )
       this.aiTargetRefreshRemainingMs = aiTuning.prepareTargetRefreshMs
     }
 
@@ -884,7 +1114,18 @@ export class CourtScene extends Phaser.Scene {
       return
     }
 
-    const rallyTarget = this.getOpponentRallyTarget()
+    const shotDecision = this.aiTacticsSystem.pickShotDecision({
+      difficulty: this.aiDifficulty,
+      score: {
+        playerPoints: this.scoring.getPoints('player'),
+        opponentPoints: this.scoring.getPoints('opponent'),
+        serverSide: this.serverSide,
+      },
+      playerPosition: new Phaser.Math.Vector2(this.player.x, this.player.y),
+      opponentPosition: new Phaser.Math.Vector2(this.opponent.x, this.opponent.y),
+      opponentBounds: this.opponentMovementBounds,
+    })
+    const rallyTarget = shotDecision.target
     const targetVector = new Phaser.Math.Vector2(
       rallyTarget.x - this.opponent.x,
       rallyTarget.y - this.opponent.y,
@@ -892,11 +1133,11 @@ export class CourtScene extends Phaser.Scene {
     this.executeStrike(
       'opponent',
       targetVector,
-      this.pickAIShotType(),
+      shotDecision.shotType,
       { quality: 'perfect', severity: 0.2, delta: 0 },
       false,
-      profile.errorDeg * 0.45,
-      1,
+      profile.errorDeg * 0.45 * shotDecision.errorMultiplier,
+      shotDecision.powerMultiplier,
     )
     this.aiPrepareArmed = false
   }
@@ -912,16 +1153,47 @@ export class CourtScene extends Phaser.Scene {
   ): void {
     const timingProfile = timingQualityTuning[timing.quality]
     const shotProfile = shotTypeTuning[shotType]
+    const precisionProfile = this.precisionModeEnabled
+      ? precisionModeTuning.precision
+      : precisionModeTuning.accessible
 
-    const powerMultiplier = Phaser.Math.Linear(1, timingProfile.powerMultiplier, timing.severity)
+    const powerMultiplier =
+      Phaser.Math.Linear(1, timingProfile.powerMultiplier, timing.severity) *
+      (timing.quality === 'perfect' ? precisionProfile.rewardPowerMultiplier : 1)
     const timingVerticalMultiplier = Phaser.Math.Linear(1, timingProfile.verticalMultiplier, timing.severity)
-    const timingJitterDeg = Phaser.Math.Linear(0.7, timingProfile.accuracyJitterDeg, timing.severity)
+    const timingJitterDeg =
+      Phaser.Math.Linear(0.7, timingProfile.accuracyJitterDeg, timing.severity) *
+      precisionProfile.jitterPenaltyMultiplier
 
     const serveJitterScale = isServe ? 0.72 : 1
-    const totalJitterDeg = timingJitterDeg * serveJitterScale + extraErrorDeg
+    const actor = side === 'player' ? this.player : this.opponent
+    const actorBody = actor.body as Phaser.Physics.Arcade.Body | null
+    const actorSpeed = actorBody ? actorBody.velocity.length() : 0
+    const runPenalty = isServe
+      ? 0
+      : Phaser.Math.Clamp(actorSpeed / playerTuning.speed, 0, 1) * shotContextTuning.runPenaltyMax
+    const ballPosition = this.ball.getPosition()
+    const strikeDistance = Phaser.Math.Distance.Between(actor.x, actor.y, ballPosition.x, ballPosition.y)
+    const stretchPenalty = isServe
+      ? 0
+      : Phaser.Math.Clamp(
+          (strikeDistance - matchTuning.strikeDistance * 0.45) / (matchTuning.strikeDistance * 0.55),
+          0,
+          1,
+        ) * shotContextTuning.stretchPenaltyMax
+    const contextJitterDeg = (runPenalty + stretchPenalty) * 20
+    const totalJitterDeg = timingJitterDeg * serveJitterScale + extraErrorDeg + contextJitterDeg
     const jitterRadians = Phaser.Math.DegToRad(Phaser.Math.FloatBetween(-totalJitterDeg, totalJitterDeg))
 
     const launchDirection = baseDirection.clone().rotate(jitterRadians).normalize()
+    if (!isServe && Math.random() < shotContextTuning.variationChance) {
+      launchDirection.rotate(
+        Phaser.Math.DegToRad(
+          Phaser.Math.FloatBetween(-shotContextTuning.variationAngleDeg, shotContextTuning.variationAngleDeg),
+        ),
+      )
+      launchDirection.normalize()
+    }
 
     if (isServe) {
       if (side === 'player' && launchDirection.y > -0.34) {
@@ -945,7 +1217,6 @@ export class CourtScene extends Phaser.Scene {
       }
     }
 
-    const actor = side === 'player' ? this.player : this.opponent
     const launchX = actor.x + launchDirection.x * 24
     const launchY = actor.y + launchDirection.y * 24
 
@@ -972,6 +1243,13 @@ export class CourtScene extends Phaser.Scene {
       shotProfile.bounceMultiplier,
       shotProfile.dragMultiplier,
     )
+    this.audioSystem.emit(isServe ? 'serve_hit' : 'racket_hit')
+    if (side === 'player') {
+      this.coachingSystem.pushEvent({ type: 'shot_used', shotType }, this.time.now)
+      if (!isServe && timing.quality !== 'perfect') {
+        this.coachingSystem.pushEvent({ type: 'timing', quality: timing.quality }, this.time.now)
+      }
+    }
 
     this.shotActive = true
     this.matchPhase = 'rally'
@@ -1012,10 +1290,15 @@ export class CourtScene extends Phaser.Scene {
     if (!didHitNet) {
       return
     }
+    this.audioSystem.emit('net_hit')
 
     if (this.currentShotIsServe) {
       this.handleServeFault('Serve hit net')
       return
+    }
+
+    if (this.rallyLastHitter === 'player') {
+      this.coachingSystem.pushEvent({ type: 'net_error' }, this.time.now)
     }
 
     this.concludePoint(this.otherSide(this.rallyLastHitter), 'NET_TOUCH', 'Ball contacted net')
@@ -1025,6 +1308,7 @@ export class CourtScene extends Phaser.Scene {
     if (!this.shotActive || !this.ball.didBounceThisFrame()) {
       return
     }
+    this.audioSystem.emit('ground_bounce')
 
     this.currentShotBounceCount += 1
     const bouncePoint = this.ball.getLastBouncePosition()
@@ -1072,6 +1356,9 @@ export class CourtScene extends Phaser.Scene {
   private concludePoint(winner: Side, state: string, detail: string): void {
     this.ruleState = state
     this.ruleDetail = detail
+    if (state === 'OUT' || state === 'FAULT' || state === 'DOUBLE_FAULT') {
+      this.audioSystem.emit('out_call')
+    }
     this.awardRallyTo(winner)
   }
 
@@ -1088,6 +1375,8 @@ export class CourtScene extends Phaser.Scene {
     this.aiState = 'reposition'
     this.aiReactionRemainingMs = 0
     this.aiTargetRefreshRemainingMs = 0
+    this.audioSystem.emit('point_win')
+    this.coachingSystem.pushEvent({ type: 'point_reset' }, this.time.now)
 
     if (scoringEvent.gameWinner) {
       this.serverSide = this.otherSide(this.serverSide)
@@ -1150,6 +1439,9 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private handleServeFault(reason: string): void {
+    if (this.serverSide === 'player') {
+      this.coachingSystem.pushEvent({ type: 'serve_fault' }, this.time.now)
+    }
     if (this.serveAttempt === 1) {
       this.serveAttempt = 2
       const servingSideLabel = this.serverSide === 'player' ? 'Player' : 'Opponent'
@@ -1310,50 +1602,22 @@ export class CourtScene extends Phaser.Scene {
     const ballHeight = this.ball.getHeight()
     const depthDelta = side === 'player' ? ballPosition.y - strikeY : strikeY - ballPosition.y
     const depthAbs = Math.abs(depthDelta)
+    const precisionProfile = this.precisionModeEnabled
+      ? precisionModeTuning.precision
+      : precisionModeTuning.accessible
+    const depthTolerance = matchTuning.timingDepthTolerance * precisionProfile.timingDepthToleranceMultiplier
     const heightAbs = Math.abs(ballHeight - matchTuning.strikeHeightPreference)
 
-    if (depthAbs <= matchTuning.timingDepthTolerance && heightAbs <= matchTuning.timingHeightTolerance) {
+    if (depthAbs <= depthTolerance && heightAbs <= matchTuning.timingHeightTolerance) {
       return { quality: 'perfect', severity: 0, delta: depthDelta }
     }
 
     const quality: TimingQuality = depthDelta < 0 ? 'early' : 'late'
-    const depthSeverity = depthAbs / (matchTuning.timingDepthTolerance * 3)
+    const depthSeverity = depthAbs / (depthTolerance * 3)
     const heightSeverity = heightAbs / (matchTuning.timingHeightTolerance * 3)
     const severity = Phaser.Math.Clamp(Math.max(depthSeverity, heightSeverity), 0.2, 1)
 
     return { quality, severity, delta: depthDelta }
-  }
-
-  private pickAIShotType(): ShotType {
-    const roll = Math.random()
-
-    if (this.aiDifficulty === 'easy') {
-      if (roll < 0.68) return 'flat'
-      if (roll < 0.86) return 'slice'
-      return 'topspin'
-    }
-
-    if (this.aiDifficulty === 'hard') {
-      if (roll < 0.42) return 'flat'
-      if (roll < 0.72) return 'topspin'
-      return 'slice'
-    }
-
-    if (roll < 0.54) return 'flat'
-    if (roll < 0.8) return 'topspin'
-    return 'slice'
-  }
-
-  private getOpponentRallyTarget(): Phaser.Math.Vector2 {
-    const centerX = worldBounds.width / 2
-    const spread = 96
-    const targetX = Phaser.Math.Clamp(
-      this.player.x + Phaser.Math.FloatBetween(-spread, spread),
-      centerX - courtDimensions.singlesWidth / 2 + 20,
-      centerX + courtDimensions.singlesWidth / 2 - 20,
-    )
-    const targetY = this.playerMovementBounds.bottom - 52
-    return new Phaser.Math.Vector2(targetX, targetY)
   }
 
   private getPlayerMovementBounds(): Phaser.Geom.Rectangle {
@@ -1512,66 +1776,6 @@ export class CourtScene extends Phaser.Scene {
     }
 
     return ballPosition.y <= worldBounds.height / 2 + 120 && ballPosition.y >= this.opponentMovementBounds.top - 24
-  }
-
-  private getPredictedInterceptTarget(
-    ballPosition: Phaser.Math.Vector2,
-    ballVelocity: Phaser.Math.Vector3,
-  ): Phaser.Math.Vector2 {
-    const centerY = worldBounds.height / 2
-    const defendDepthY = this.opponentMovementBounds.top + aiTuning.defendDepthFromTop
-    const stepInDepthY = this.opponentMovementBounds.top + aiTuning.stepInDepthFromTop
-    const maxForwardY = centerY - aiTuning.minNetStandoff
-    const predictedBounce = this.predictNextBouncePoint(ballPosition, ballVelocity, this.ball.getHeight())
-
-    const shouldStepIn =
-      predictedBounce.y < centerY &&
-      predictedBounce.y > aiTuning.shortBallBounceY &&
-      this.ball.getHeight() < 38
-
-    const strategicDepthY = shouldStepIn ? stepInDepthY : defendDepthY
-    const interceptY = Phaser.Math.Clamp(
-      strategicDepthY,
-      this.opponentMovementBounds.top + 10,
-      Math.min(this.opponentMovementBounds.bottom - 10, maxForwardY),
-    )
-
-    let predictedX = predictedBounce.x
-    if (ballVelocity.y < -1) {
-      const timeToIntercept = (interceptY - ballPosition.y) / ballVelocity.y
-      if (timeToIntercept > 0 && Number.isFinite(timeToIntercept)) {
-        predictedX = ballPosition.x + ballVelocity.x * timeToIntercept
-      }
-    }
-
-    const clampedX = Phaser.Math.Clamp(
-      predictedX,
-      this.opponentMovementBounds.left + 10,
-      this.opponentMovementBounds.right - 10,
-    )
-
-    return new Phaser.Math.Vector2(clampedX, interceptY)
-  }
-
-  private predictNextBouncePoint(
-    position: Phaser.Math.Vector2,
-    velocity: Phaser.Math.Vector3,
-    height: number,
-  ): Phaser.Math.Vector2 {
-    const discriminant = velocity.z * velocity.z + 2 * ballTuning.gravity * height
-    if (discriminant <= 0) {
-      return position.clone()
-    }
-
-    const timeToGround = (velocity.z + Math.sqrt(discriminant)) / ballTuning.gravity
-    if (!Number.isFinite(timeToGround) || timeToGround <= 0) {
-      return position.clone()
-    }
-
-    return new Phaser.Math.Vector2(
-      position.x + velocity.x * timeToGround,
-      position.y + velocity.y * timeToGround,
-    )
   }
 
   private isSideOnRightCourt(side: Side, isDeuceCourt: boolean): boolean {

@@ -1,4 +1,5 @@
 export type MatchPhase = 'pre_serve' | 'rally' | 'between_points'
+export type TrajectoryAidIntensity = 'off' | 'normal' | 'high'
 
 export const matchTuning = {
   betweenPointsDelayMs: 900,
@@ -19,4 +20,14 @@ export const matchTuning = {
   secondServeVerticalMultiplier: 1.08,
   rallyPowerMultiplier: 1.08,
   rallyVerticalMultiplier: 1.14,
+  pauseOverlayFadeMs: 120,
+} as const
+
+export const defaultMatchOptions = {
+  difficulty: 'medium',
+  achillesMode: true,
+  coachHints: true,
+  trajectoryAidIntensity: 'normal' as TrajectoryAidIntensity,
+  precisionMode: false,
+  debugEnabled: false,
 } as const

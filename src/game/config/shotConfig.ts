@@ -1,5 +1,6 @@
 export type ShotType = 'flat' | 'topspin' | 'slice'
 export type TimingQuality = 'early' | 'perfect' | 'late'
+export type PrecisionMode = 'accessible' | 'precision'
 
 export const shotPowerTuning = {
   min: 0.9,
@@ -11,6 +12,29 @@ export const shotPowerTuning = {
   holdMinMultiplier: 0.88,
   holdMaxMultiplier: 1.16,
 } as const
+
+export const shotContextTuning = {
+  runPenaltyMax: 0.16,
+  stretchPenaltyMax: 0.2,
+  variationAngleDeg: 5,
+  variationChance: 0.4,
+} as const
+
+export const precisionModeTuning: Record<
+  PrecisionMode,
+  { timingDepthToleranceMultiplier: number; rewardPowerMultiplier: number; jitterPenaltyMultiplier: number }
+> = {
+  accessible: {
+    timingDepthToleranceMultiplier: 1,
+    rewardPowerMultiplier: 1,
+    jitterPenaltyMultiplier: 1,
+  },
+  precision: {
+    timingDepthToleranceMultiplier: 0.74,
+    rewardPowerMultiplier: 1.08,
+    jitterPenaltyMultiplier: 1.16,
+  },
+}
 
 export const timingTuning = {
   idealSwingIntervalMs: 680,

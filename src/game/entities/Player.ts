@@ -4,146 +4,53 @@ import { controlsTuning } from '../config/controlsConfig'
 import { shotPowerTuning, type ShotType } from '../config/shotConfig'
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
-  private readonly movementKeys: {
-    W: Phaser.Input.Keyboard.Key
-    A: Phaser.Input.Keyboard.Key
-    S: Phaser.Input.Keyboard.Key
-    D: Phaser.Input.Keyboard.Key
-  }
-  private readonly hitKey: Phaser.Input.Keyboard.Key
   private readonly aimDirection = new Phaser.Math.Vector2(0, -1)
+  private readonly movementIntent = new Phaser.Math.Vector2()
   private hitDurationRemainingMs = 0
   private hitCooldownRemainingMs = 0
   private hitTriggeredThisFrame = false
-  private wasPointerDown = false
-  private isPointerCharging = false
-  private pointerChargeMs = 0
   private lastHitPowerMultiplier: number = shotPowerTuning.default
   private movementBounds: Phaser.Geom.Rectangle | null = null
   private selectedShotType: ShotType = 'flat'
   private movementSpeedMultiplier = 1
   private hitCooldownMultiplier = 1
   private injuredModeEnabled = false
-  private readonly shotTypeKeys: {
-    one: Phaser.Input.Keyboard.Key
-    two: Phaser.Input.Keyboard.Key
-    three: Phaser.Input.Keyboard.Key
-  }
-  private readonly powerKeys: {
-    down: Phaser.Input.Keyboard.Key
-    up: Phaser.Input.Keyboard.Key
-  }
   private shotPowerMultiplier: number = shotPowerTuning.default
+  private charging = false
+  private chargeRatio = 0
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, 'player')
 
     scene.add.existing(this)
     scene.physics.add.existing(this)
-
     this.setCollideWorldBounds(true)
-
-    const keyboard = scene.input.keyboard
-    if (!keyboard) {
-      throw new Error('Keyboard input is unavailable.')
-    }
-
-    this.movementKeys = keyboard.addKeys('W,A,S,D') as {
-      W: Phaser.Input.Keyboard.Key
-      A: Phaser.Input.Keyboard.Key
-      S: Phaser.Input.Keyboard.Key
-      D: Phaser.Input.Keyboard.Key
-    }
-    this.hitKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE)
-    this.shotTypeKeys = {
-      one: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ONE),
-      two: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.TWO),
-      three: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.THREE),
-    }
-    this.powerKeys = {
-      down: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q),
-      up: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E),
-    }
   }
 
   public update(deltaMs: number): void {
-    const direction = new Phaser.Math.Vector2(0, 0)
-
-    if (this.movementKeys.W.isDown) direction.y -= 1
-    if (this.movementKeys.S.isDown) direction.y += 1
-    if (this.movementKeys.A.isDown) direction.x -= 1
-    if (this.movementKeys.D.isDown) direction.x += 1
-
-    if (direction.lengthSq() > 0) {
-      direction.normalize().scale(playerTuning.speed * this.movementSpeedMultiplier)
+    const direction = this.movementIntent.clone()
+    if (direction.lengthSq() > 1) {
+      direction.normalize()
     }
-
+    direction.scale(playerTuning.speed * this.movementSpeedMultiplier)
     this.setVelocity(direction.x, direction.y)
     this.updateInjuredPose()
-
-    this.updateAimDirection()
-
-    this.hitTriggeredThisFrame = false
-    const isPointerDown = this.scene.input.activePointer.leftButtonDown()
-    const isPointerJustDown = isPointerDown && !this.wasPointerDown
-    const isPointerJustReleased = !isPointerDown && this.wasPointerDown
-
-    if (isPointerJustDown) {
-      this.isPointerCharging = true
-      this.pointerChargeMs = 0
-    }
-
-    if (isPointerDown && this.isPointerCharging) {
-      this.pointerChargeMs = Math.min(shotPowerTuning.holdMaxMs, this.pointerChargeMs + deltaMs)
-    }
-
-    this.wasPointerDown = isPointerDown
-    const wasKeyboardHitPressed = Phaser.Input.Keyboard.JustDown(this.hitKey)
-
-    if (isPointerJustReleased && this.isPointerCharging) {
-      const holdPower = this.getHoldPowerMultiplier(this.pointerChargeMs)
-      const combinedPower = Phaser.Math.Clamp(
-        this.shotPowerMultiplier * holdPower,
-        shotPowerTuning.min * shotPowerTuning.holdMinMultiplier,
-        shotPowerTuning.max * shotPowerTuning.holdMaxMultiplier,
-      )
-      this.isPointerCharging = false
-      this.pointerChargeMs = 0
-
-      if (this.hitCooldownRemainingMs <= 0) {
-        this.triggerHit(combinedPower)
-      }
-    }
-
-    if (wasKeyboardHitPressed && this.hitCooldownRemainingMs <= 0) {
-      this.triggerHit(this.shotPowerMultiplier)
-    }
-
-    if (Phaser.Input.Keyboard.JustDown(this.shotTypeKeys.one)) {
-      this.selectedShotType = 'flat'
-    } else if (Phaser.Input.Keyboard.JustDown(this.shotTypeKeys.two)) {
-      this.selectedShotType = 'topspin'
-    } else if (Phaser.Input.Keyboard.JustDown(this.shotTypeKeys.three)) {
-      this.selectedShotType = 'slice'
-    }
-
-    if (Phaser.Input.Keyboard.JustDown(this.powerKeys.up)) {
-      this.shotPowerMultiplier = Phaser.Math.Clamp(
-        this.shotPowerMultiplier + shotPowerTuning.step,
-        shotPowerTuning.min,
-        shotPowerTuning.max,
-      )
-    } else if (Phaser.Input.Keyboard.JustDown(this.powerKeys.down)) {
-      this.shotPowerMultiplier = Phaser.Math.Clamp(
-        this.shotPowerMultiplier - shotPowerTuning.step,
-        shotPowerTuning.min,
-        shotPowerTuning.max,
-      )
-    }
 
     this.hitDurationRemainingMs = Math.max(0, this.hitDurationRemainingMs - deltaMs)
     this.hitCooldownRemainingMs = Math.max(0, this.hitCooldownRemainingMs - deltaMs)
     this.applyMovementBounds()
+  }
+
+  public setMoveIntent(direction: Phaser.Math.Vector2): void {
+    this.movementIntent.copy(direction)
+  }
+
+  public setAimDirection(direction: Phaser.Math.Vector2 | null): void {
+    if (!direction || direction.lengthSq() <= 0) {
+      return
+    }
+
+    this.aimDirection.copy(direction).normalize()
   }
 
   public getAimDirection(): Phaser.Math.Vector2 {
@@ -160,6 +67,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   public wasHitTriggeredThisFrame(): boolean {
     return this.hitTriggeredThisFrame
+  }
+
+  public clearFrameFlags(): void {
+    this.hitTriggeredThisFrame = false
   }
 
   public getHitCooldownRemainingMs(): number {
@@ -191,40 +102,62 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return this.selectedShotType
   }
 
+  public setSelectedShotType(shotType: ShotType): void {
+    this.selectedShotType = shotType
+  }
+
   public getShotPowerMultiplier(): number {
     return this.shotPowerMultiplier
+  }
+
+  public setShotPowerMultiplier(multiplier: number): void {
+    this.shotPowerMultiplier = Phaser.Math.Clamp(multiplier, shotPowerTuning.min, shotPowerTuning.max)
   }
 
   public getLastHitPowerMultiplier(): number {
     return this.lastHitPowerMultiplier
   }
 
-  public getChargeRatio(): number {
-    if (!this.isPointerCharging) {
-      return 0
-    }
-
-    const normalized = (this.pointerChargeMs - shotPowerTuning.holdMinMs) /
-      (shotPowerTuning.holdMaxMs - shotPowerTuning.holdMinMs)
-    return Phaser.Math.Clamp(normalized, 0, 1)
+  public setChargeState(charging: boolean, ratio: number): void {
+    this.charging = charging
+    this.chargeRatio = Phaser.Math.Clamp(ratio, 0, 1)
   }
 
-  private updateAimDirection(): void {
-    const pointerWorld = this.scene.input.activePointer.positionToCamera(
-      this.scene.cameras.main,
-    ) as Phaser.Math.Vector2 | null
-    if (!pointerWorld) {
-      return
+  public getChargeRatio(): number {
+    return this.charging ? this.chargeRatio : 0
+  }
+
+  public triggerTapHit(): boolean {
+    if (this.hitCooldownRemainingMs > 0) {
+      return false
     }
 
-    const pointerDirection = new Phaser.Math.Vector2(pointerWorld.x - this.x, pointerWorld.y - this.y)
+    this.triggerHit(this.shotPowerMultiplier)
+    return true
+  }
 
-    if (pointerDirection.lengthSq() < controlsTuning.aimMinDistance * controlsTuning.aimMinDistance) {
-      return
+  public triggerChargeReleaseHit(chargeRatio: number): boolean {
+    if (this.hitCooldownRemainingMs > 0) {
+      this.charging = false
+      this.chargeRatio = 0
+      return false
     }
 
-    pointerDirection.normalize()
-    this.aimDirection.copy(pointerDirection)
+    const holdPower = Phaser.Math.Linear(
+      shotPowerTuning.holdMinMultiplier,
+      shotPowerTuning.holdMaxMultiplier,
+      Phaser.Math.Clamp(chargeRatio, 0, 1),
+    )
+    const combinedPower = Phaser.Math.Clamp(
+      this.shotPowerMultiplier * holdPower,
+      shotPowerTuning.min * shotPowerTuning.holdMinMultiplier,
+      shotPowerTuning.max * shotPowerTuning.holdMaxMultiplier,
+    )
+
+    this.charging = false
+    this.chargeRatio = 0
+    this.triggerHit(combinedPower)
+    return true
   }
 
   private triggerHit(powerMultiplier: number): void {
@@ -232,16 +165,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.hitTriggeredThisFrame = true
     this.hitDurationRemainingMs = controlsTuning.hitDurationMs
     this.hitCooldownRemainingMs = controlsTuning.hitCooldownMs * this.hitCooldownMultiplier
-  }
-
-  private getHoldPowerMultiplier(holdMs: number): number {
-    const normalized = (holdMs - shotPowerTuning.holdMinMs) /
-      (shotPowerTuning.holdMaxMs - shotPowerTuning.holdMinMs)
-    return Phaser.Math.Linear(
-      shotPowerTuning.holdMinMultiplier,
-      shotPowerTuning.holdMaxMultiplier,
-      Phaser.Math.Clamp(normalized, 0, 1),
-    )
   }
 
   private applyMovementBounds(): void {
