@@ -10,6 +10,14 @@ export type AudioEvent =
   | 'pause_open'
   | 'pause_close'
 
+export type AudioSide = 'player' | 'opponent'
+
+export type AudioEventContext = {
+  actor?: AudioSide
+  winner?: AudioSide
+  intensity?: number
+}
+
 export type AudioMixState = {
   master: number
   sfx: number
@@ -22,8 +30,9 @@ export const audioTuning = {
     master: 0.85,
     sfx: 0.88,
     ambience: 0.58,
-    music: 0.44,
+    music: 0,
   } satisfies AudioMixState,
+  musicEnabled: false,
   ambiencePulseMinMs: 900,
   ambiencePulseMaxMs: 1800,
   ambienceVolumeJitter: 0.06,
@@ -38,6 +47,14 @@ export const audioTuning = {
     [2, 4, 6],
   ] as const,
   musicLeadPattern: [0, 2, 4, 2, 1, 3, 5, 3] as const,
+  sampleCrowdBedBaseVolume: 0.48,
+  sampleCrowdReactionBaseVolume: 0.68,
+  sampleMusicLoopBaseVolume: 0.38,
+  sampleMusicStemBaseVolume: 0.24,
+  sampleMusicStemMinMs: 5400,
+  sampleMusicStemMaxMs: 9400,
+  sampleMusicLoopSwapMinMs: 15000,
+  sampleMusicLoopSwapMaxMs: 26000,
 }
 
 export const audioEventProfile: Record<

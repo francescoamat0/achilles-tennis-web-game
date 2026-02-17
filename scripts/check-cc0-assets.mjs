@@ -9,6 +9,36 @@ const assetsRoot = path.join(repoRoot, 'public', 'assets', 'cc0')
 const registryFile = path.join(repoRoot, 'src', 'game', 'assets', 'cc0AssetRegistry.ts')
 const byteBudget = 25 * 1024 * 1024
 const ignoredBasenames = new Set(['.gitkeep'])
+const allowedExtensionsByDomain = {
+  audio: new Set(['.ogg', '.wav', '.mp3']),
+  visual: new Set(['.png', '.jpg', '.jpeg', '.webp']),
+}
+const blockedExtensions = new Set([
+  '.exe',
+  '.dll',
+  '.bat',
+  '.cmd',
+  '.ps1',
+  '.msi',
+  '.dmg',
+  '.pkg',
+  '.app',
+  '.jar',
+  '.so',
+  '.dylib',
+  '.bin',
+  '.elf',
+  '.php',
+  '.py',
+  '.rb',
+  '.pl',
+  '.sh',
+  '.lua',
+  '.js',
+  '.ts',
+  '.html',
+  '.htm',
+])
 
 const registrySource = await fs.readFile(registryFile, 'utf8')
 const registryMatches = [...registrySource.matchAll(/path:\s*'\/assets\/cc0\/([^']+)'/g)]
@@ -18,6 +48,7 @@ const discovered = await walkFiles(assetsRoot)
 const discoveredRelPaths = new Set()
 let discoveredBytes = 0
 const unregisteredFiles = []
+const unsafeFiles = []
 
 for (const entry of discovered) {
   if (ignoredBasenames.has(path.basename(entry.absolutePath))) {
@@ -27,12 +58,23 @@ for (const entry of discovered) {
   const normalizedRelPath = toPosix(entry.relativePath)
   discoveredRelPaths.add(normalizedRelPath)
   discoveredBytes += entry.sizeBytes
+  const safetyIssue = validateSafety(normalizedRelPath)
+  if (safetyIssue) {
+    unsafeFiles.push(safetyIssue)
+  }
   if (!registeredRelPaths.has(normalizedRelPath)) {
     unregisteredFiles.push(normalizedRelPath)
   }
 }
 
 const missingRegisteredFiles = [...registeredRelPaths].filter((relPath) => !discoveredRelPaths.has(relPath))
+for (const relPath of registeredRelPaths) {
+  const safetyIssue = validateSafety(relPath)
+  if (safetyIssue) {
+    unsafeFiles.push(`registry:${safetyIssue}`)
+  }
+}
+
 const violations = []
 
 if (discoveredBytes > byteBudget) {
@@ -49,6 +91,14 @@ if (missingRegisteredFiles.length > 0) {
   violations.push(
     `Registry points to ${missingRegisteredFiles.length} missing file(s): ${missingRegisteredFiles
       .map((file) => `'${file}'`)
+      .join(', ')}`,
+  )
+}
+if (unsafeFiles.length > 0) {
+  violations.push(
+    `Safety policy violation (${unsafeFiles.length}): ${unsafeFiles
+      .slice(0, 12)
+      .map((issue) => `'${issue}'`)
       .join(', ')}`,
   )
 }
@@ -96,4 +146,27 @@ function toPosix(filePath) {
 
 function formatMb(bytes) {
   return (bytes / (1024 * 1024)).toFixed(2)
+}
+
+function validateSafety(relPath) {
+  const ext = path.extname(relPath).toLowerCase()
+  const domain = relPath.split('/')[0]
+  const allowedForDomain = allowedExtensionsByDomain[domain]
+  if (!allowedForDomain) {
+    return `${relPath} (unknown domain '${domain}')`
+  }
+
+  if (!ext) {
+    return `${relPath} (missing extension)`
+  }
+
+  if (blockedExtensions.has(ext)) {
+    return `${relPath} (blocked extension '${ext}')`
+  }
+
+  if (!allowedForDomain.has(ext)) {
+    return `${relPath} (extension '${ext}' not allowed in '${domain}')`
+  }
+
+  return null
 }

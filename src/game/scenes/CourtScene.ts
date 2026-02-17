@@ -148,7 +148,7 @@ export class CourtScene extends Phaser.Scene {
     this.coachingSystem = new CoachingSystem()
     this.coachOverlay = new CoachOverlay(this)
     this.pauseMenu = new PauseMenu(this)
-    this.audioSystem = new AudioSystem(this)
+    this.audioSystem = new AudioSystem(this, { assetPackMode: this.matchOptions.assetPackMode })
     this.audioSystem.setMix(this.matchOptions.audioMix)
     this.coachingSystem.setEnabled(this.matchOptions.coachHints)
     this.applyAchillesMode(this.achillesModeEnabled, true)
@@ -332,6 +332,7 @@ export class CourtScene extends Phaser.Scene {
     }
     if (action === 'cycle_asset_pack') {
       this.matchOptions.assetPackMode = this.matchOptions.assetPackMode === 'legacy' ? 'cc0' : 'legacy'
+      this.audioSystem.setAssetPackMode(this.matchOptions.assetPackMode)
       this.ruleState = 'ASSET_PACK'
       this.ruleDetail = `Asset pack: ${this.matchOptions.assetPackMode.toUpperCase()}`
       persistMatchOptions(this.matchOptions)
@@ -1308,7 +1309,11 @@ export class CourtScene extends Phaser.Scene {
     if (side === 'opponent') {
       this.opponent.triggerHitPose()
     }
-    this.audioSystem.emit(isServe ? 'serve_hit' : 'racket_hit')
+    const strikeIntensity = Phaser.Math.Clamp(strike.speedMultiplier - 0.84, 0, 0.9)
+    this.audioSystem.emit(isServe ? 'serve_hit' : 'racket_hit', {
+      actor: side,
+      intensity: strikeIntensity,
+    })
     if (side === 'player') {
       this.coachingSystem.pushEvent({ type: 'shot_used', shotType }, this.time.now)
       if (!isServe && timing.quality !== 'perfect') {
@@ -1355,7 +1360,9 @@ export class CourtScene extends Phaser.Scene {
     if (!didHitNet) {
       return
     }
-    this.audioSystem.emit('net_hit')
+    this.audioSystem.emit('net_hit', {
+      intensity: Phaser.Math.Clamp(this.ball.getVelocity().length() / 520, 0.25, 1),
+    })
 
     const netOutcome = this.rulesEngine.resolveNetContact(this.currentShotIsServe, this.rallyLastHitter)
     if (netOutcome.type === 'serve_fault') {
@@ -1376,7 +1383,9 @@ export class CourtScene extends Phaser.Scene {
     if (!this.shotActive || !this.ball.didBounceThisFrame()) {
       return
     }
-    this.audioSystem.emit('ground_bounce')
+    this.audioSystem.emit('ground_bounce', {
+      intensity: Phaser.Math.Clamp(this.ball.getVelocity().length() / 560, 0.2, 1),
+    })
 
     this.currentShotBounceCount += 1
     const bouncePoint = this.ball.getLastBouncePosition()
@@ -1411,7 +1420,10 @@ export class CourtScene extends Phaser.Scene {
     this.ruleState = state
     this.ruleDetail = detail
     if (state === 'OUT' || state === 'FAULT' || state === 'DOUBLE_FAULT') {
-      this.audioSystem.emit('out_call')
+      this.audioSystem.emit('out_call', {
+        actor: this.rallyLastHitter,
+        intensity: this.currentShotIsServe ? 0.62 : 0.5,
+      })
     }
     this.awardRallyTo(winner)
   }
@@ -1431,7 +1443,10 @@ export class CourtScene extends Phaser.Scene {
     this.aiTargetRefreshRemainingMs = 0
     this.aiCommitLockRemainingMs = 0
     this.aiRecoveryRemainingMs = 0
-    this.audioSystem.emit('point_win')
+    this.audioSystem.emit('point_win', {
+      winner: side,
+      intensity: scoringEvent.setWinner ? 1 : scoringEvent.gameWinner ? 0.8 : 0.6,
+    })
     this.coachingSystem.pushEvent({ type: 'point_reset' }, this.time.now)
 
     if (scoringEvent.gameWinner) {

@@ -1,26 +1,48 @@
 import Phaser from 'phaser'
+import { audioSampleConfig } from '../assets/audioSampleConfig'
+import type { AssetPackMode } from '../config/matchConfig'
 import {
   audioEventProfile,
   audioTuning,
   type AudioEvent,
+  type AudioEventContext,
   type AudioMixState,
 } from '../config/audioConfig'
 
+type AudioSystemOptions = {
+  assetPackMode?: AssetPackMode
+}
+
 export class AudioSystem {
+  private readonly scene: Phaser.Scene
   private readonly audioContext: AudioContext | null
   private readonly masterNode: GainNode | null
   private readonly sfxNode: GainNode | null
   private readonly ambienceNode: GainNode | null
   private readonly musicNode: GainNode | null
   private readonly crowdNoiseBuffer: AudioBuffer | null
+
   private mix: AudioMixState = { ...audioTuning.defaultMix }
+  private assetPackMode: AssetPackMode
+  private enabled = true
+
   private ambienceElapsedMs = 0
   private ambiencePulseTargetMs = audioTuning.ambiencePulseMinMs
   private musicElapsedMs = 0
   private musicStepIndex = 0
-  private enabled = true
 
-  constructor(scene: Phaser.Scene) {
+  private crowdBedLoop: Phaser.Sound.BaseSound | null = null
+  private musicLoop: Phaser.Sound.BaseSound | null = null
+  private currentMusicLoopKey: string | null = null
+  private sampleStemElapsedMs = 0
+  private sampleStemTargetMs = 0
+  private sampleLoopSwapElapsedMs = 0
+  private sampleLoopSwapTargetMs = 0
+
+  constructor(scene: Phaser.Scene, options?: AudioSystemOptions) {
+    this.scene = scene
+    this.assetPackMode = options?.assetPackMode ?? 'legacy'
+
     const manager = scene.sound as Phaser.Sound.WebAudioSoundManager | undefined
     const context = manager && 'context' in manager ? (manager.context as AudioContext) : null
     this.audioContext = context ?? null
@@ -31,6 +53,7 @@ export class AudioSystem {
       this.ambienceNode = null
       this.musicNode = null
       this.crowdNoiseBuffer = null
+      this.resetSampleTargets()
       return
     }
 
@@ -49,42 +72,45 @@ export class AudioSystem {
       audioTuning.ambiencePulseMinMs,
       audioTuning.ambiencePulseMaxMs,
     )
+    this.resetSampleTargets()
     this.applyMix()
   }
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled
+    if (!enabled) {
+      this.stopSampleLoops()
+      return
+    }
+    this.resetSampleTargets()
   }
 
-  public emit(event: AudioEvent): void {
+  public setAssetPackMode(mode: AssetPackMode): void {
+    if (this.assetPackMode === mode) {
+      return
+    }
+    this.assetPackMode = mode
+    this.stopSampleLoops()
+    this.resetSampleTargets()
+  }
+
+  public getAssetPackMode(): AssetPackMode {
+    return this.assetPackMode
+  }
+
+  public emit(event: AudioEvent, context?: AudioEventContext): void {
     if (!this.enabled || !this.audioContext || !this.sfxNode || !this.ambienceNode) {
       return
     }
 
     this.resumeIfNeeded()
-    switch (event) {
-      case 'serve_hit':
-        this.playServeImpact()
+    if (this.assetPackMode === 'cc0') {
+      const handledBySample = this.playSampleEvent(event, context)
+      if (handledBySample) {
         return
-      case 'racket_hit':
-        this.playRacketImpact()
-        return
-      case 'ground_bounce':
-        this.playBounceImpact()
-        return
-      case 'net_hit':
-        this.playNetImpact()
-        return
-      case 'out_call':
-        this.playOutCall()
-        return
-      case 'point_win':
-        this.playPointWin()
-        return
-      default:
-        this.playProfileEvent(event)
-        return
+      }
     }
+    this.playLegacyEvent(event, context)
   }
 
   public setMix(mix: AudioMixState): void {
@@ -110,96 +136,343 @@ export class AudioSystem {
       return
     }
 
-    this.ambienceElapsedMs += deltaMs
-    if (this.ambienceElapsedMs >= this.ambiencePulseTargetMs) {
-      this.ambienceElapsedMs = 0
-      this.ambiencePulseTargetMs = Phaser.Math.Between(
-        audioTuning.ambiencePulseMinMs,
-        audioTuning.ambiencePulseMaxMs,
-      )
-      this.playAmbiencePulse()
+    if (!audioTuning.musicEnabled) {
+      this.stopSampleMusicLoop()
+      this.musicElapsedMs = 0
     }
 
-    this.musicElapsedMs += deltaMs
-    while (this.musicElapsedMs >= audioTuning.musicStepMs) {
-      this.musicElapsedMs -= audioTuning.musicStepMs
-      this.playMusicStep()
-      this.musicStepIndex += 1
+    if (this.assetPackMode === 'cc0') {
+      const hasCrowdBed = this.ensureCrowdBedLoop()
+      const hasMusicLoop = audioTuning.musicEnabled ? this.ensureMusicLoop() : false
+      if (audioTuning.musicEnabled) {
+        this.updateSampleMusicVariation(deltaMs)
+      }
+      this.updateLegacyAmbienceAndMusic(deltaMs, !hasCrowdBed, audioTuning.musicEnabled && !hasMusicLoop)
+      return
     }
+
+    this.updateLegacyAmbienceAndMusic(deltaMs, true, audioTuning.musicEnabled)
   }
 
   public destroy(): void {
+    this.stopSampleLoops()
     if (this.masterNode) this.masterNode.disconnect()
     if (this.sfxNode) this.sfxNode.disconnect()
     if (this.ambienceNode) this.ambienceNode.disconnect()
     if (this.musicNode) this.musicNode.disconnect()
   }
 
-  private playServeImpact(): void {
+  private playSampleEvent(event: AudioEvent, context?: AudioEventContext): boolean {
+    const profile = audioEventProfile[event]
+    const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.55, 0, 1)
+    const eventGain = Phaser.Math.Clamp(profile.gain * Phaser.Math.Linear(1.4, 2.05, intensity), 0.08, 0.96)
+    const sfxVolume = eventGain * this.channelMix('sfx')
+    const playedPrimary = this.playSampleOneShot(audioSampleConfig.sfx[event], sfxVolume, 0.03)
+
+    if (!playedPrimary) {
+      return false
+    }
+
+    if (event === 'out_call') {
+      this.playSampleCrowdCue('ooh', Phaser.Math.Clamp(intensity, 0.25, 0.7))
+      return true
+    }
+    if (event === 'point_win') {
+      if (context?.winner === 'player') {
+        this.playSampleCrowdCue('cheer', Phaser.Math.Clamp(0.58 + intensity * 0.35, 0.6, 1))
+      } else {
+        this.playSampleCrowdCue('applause', Phaser.Math.Clamp(0.45 + intensity * 0.3, 0.45, 0.9))
+      }
+      return true
+    }
+    if (event === 'net_hit' && intensity > 0.56) {
+      this.playSampleCrowdCue('ooh', Phaser.Math.Clamp(intensity * 0.7, 0.3, 0.55))
+    }
+
+    return true
+  }
+
+  private playSampleCrowdCue(kind: 'ooh' | 'applause' | 'cheer', intensity: number): boolean {
+    const volume =
+      audioTuning.sampleCrowdReactionBaseVolume * Phaser.Math.Clamp(intensity, 0.2, 1) * this.channelMix('ambience')
+    return this.playSampleOneShot(audioSampleConfig.crowd[kind], volume, 0.02)
+  }
+
+  private playSampleOneShot(keys: readonly string[], volume: number, rateJitter: number): boolean {
+    const key = this.pickLoadedAudioKey(keys)
+    if (!key) {
+      return false
+    }
+
+    try {
+      this.scene.sound.play(key, {
+        volume: Phaser.Math.Clamp(volume, 0, 1),
+        rate: Phaser.Math.FloatBetween(1 - rateJitter, 1 + rateJitter),
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private ensureCrowdBedLoop(): boolean {
+    if (this.crowdBedLoop && this.crowdBedLoop.isPlaying) {
+      return true
+    }
+
+    const key = this.pickLoadedAudioKey(audioSampleConfig.crowd.bedLoop)
+    if (!key) {
+      return false
+    }
+
+    this.crowdBedLoop = this.scene.sound.add(key, {
+      loop: true,
+      volume: this.getCrowdBedLoopVolume(),
+    })
+    this.crowdBedLoop.play()
+    this.applyMix()
+    return true
+  }
+
+  private ensureMusicLoop(): boolean {
+    if (this.musicLoop && this.musicLoop.isPlaying) {
+      return true
+    }
+
+    const key = this.pickLoadedAudioKey(audioSampleConfig.music.loops)
+    if (!key) {
+      return false
+    }
+
+    this.startMusicLoop(key)
+    return true
+  }
+
+  private updateSampleMusicVariation(deltaMs: number): void {
+    if (!this.musicLoop || !this.musicLoop.isPlaying) {
+      return
+    }
+
+    this.sampleStemElapsedMs += deltaMs
+    if (this.sampleStemElapsedMs >= this.sampleStemTargetMs) {
+      this.sampleStemElapsedMs = 0
+      this.sampleStemTargetMs = Phaser.Math.Between(audioTuning.sampleMusicStemMinMs, audioTuning.sampleMusicStemMaxMs)
+      const stemVolume = audioTuning.sampleMusicStemBaseVolume * this.channelMix('music')
+      this.playSampleOneShot(audioSampleConfig.music.stems, stemVolume, 0.025)
+    }
+
+    const availableLoops = this.getLoadedAudioKeys(audioSampleConfig.music.loops)
+    if (availableLoops.length <= 1) {
+      return
+    }
+
+    this.sampleLoopSwapElapsedMs += deltaMs
+    if (this.sampleLoopSwapElapsedMs < this.sampleLoopSwapTargetMs) {
+      return
+    }
+
+    this.sampleLoopSwapElapsedMs = 0
+    this.sampleLoopSwapTargetMs = Phaser.Math.Between(
+      audioTuning.sampleMusicLoopSwapMinMs,
+      audioTuning.sampleMusicLoopSwapMaxMs,
+    )
+    const alternatives = availableLoops.filter((key) => key !== this.currentMusicLoopKey)
+    if (alternatives.length === 0) {
+      return
+    }
+
+    const nextKey = Phaser.Utils.Array.GetRandom(alternatives)
+    this.startMusicLoop(nextKey)
+  }
+
+  private startMusicLoop(key: string): void {
+    if (this.musicLoop) {
+      this.musicLoop.stop()
+      this.musicLoop.destroy()
+      this.musicLoop = null
+    }
+
+    this.musicLoop = this.scene.sound.add(key, {
+      loop: true,
+      volume: this.getMusicLoopVolume(),
+    })
+    this.musicLoop.play()
+    this.currentMusicLoopKey = key
+    this.sampleLoopSwapElapsedMs = 0
+    this.sampleStemElapsedMs = 0
+    this.applyMix()
+  }
+
+  private stopSampleLoops(): void {
+    if (this.crowdBedLoop) {
+      this.crowdBedLoop.stop()
+      this.crowdBedLoop.destroy()
+      this.crowdBedLoop = null
+    }
+    this.stopSampleMusicLoop()
+  }
+
+  private stopSampleMusicLoop(): void {
+    if (this.musicLoop) {
+      this.musicLoop.stop()
+      this.musicLoop.destroy()
+      this.musicLoop = null
+    }
+    this.currentMusicLoopKey = null
+  }
+
+  private updateLegacyAmbienceAndMusic(
+    deltaMs: number,
+    enableAmbience: boolean,
+    enableMusic: boolean,
+  ): void {
+    if (enableAmbience) {
+      this.ambienceElapsedMs += deltaMs
+      if (this.ambienceElapsedMs >= this.ambiencePulseTargetMs) {
+        this.ambienceElapsedMs = 0
+        this.ambiencePulseTargetMs = Phaser.Math.Between(
+          audioTuning.ambiencePulseMinMs,
+          audioTuning.ambiencePulseMaxMs,
+        )
+        this.playAmbiencePulse()
+      }
+    }
+
+    if (enableMusic) {
+      this.musicElapsedMs += deltaMs
+      while (this.musicElapsedMs >= audioTuning.musicStepMs) {
+        this.musicElapsedMs -= audioTuning.musicStepMs
+        this.playMusicStep()
+        this.musicStepIndex += 1
+      }
+    }
+  }
+
+  private playLegacyEvent(event: AudioEvent, context?: AudioEventContext): void {
+    switch (event) {
+      case 'serve_hit':
+        this.playServeImpact(context)
+        return
+      case 'racket_hit':
+        this.playRacketImpact(context)
+        return
+      case 'ground_bounce':
+        this.playBounceImpact(context)
+        return
+      case 'net_hit':
+        this.playNetImpact(context)
+        return
+      case 'out_call':
+        this.playOutCall(context)
+        return
+      case 'point_win':
+        this.playPointWin(context)
+        return
+      default:
+        this.playProfileEvent(event)
+        return
+    }
+  }
+
+  private playServeImpact(context?: AudioEventContext): void {
     if (!this.sfxNode) {
       return
     }
 
+    const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.65, 0, 1)
     const profile = audioEventProfile.serve_hit
     const mainFrequency = profile.frequency * Phaser.Math.FloatBetween(0.95, 1.08)
-    this.playTone(this.sfxNode, mainFrequency, profile.durationMs, profile.gain, profile.type, mainFrequency * 0.88)
+    this.playTone(
+      this.sfxNode,
+      mainFrequency,
+      profile.durationMs,
+      profile.gain * Phaser.Math.Linear(0.9, 1.2, intensity),
+      profile.type,
+      mainFrequency * 0.88,
+    )
     this.playTone(this.sfxNode, 112 * Phaser.Math.FloatBetween(0.96, 1.04), 70, 0.19, 'sine', 96)
     this.playNoiseBurst(this.sfxNode, 42, 0.05, 2300, 1.8)
   }
 
-  private playRacketImpact(): void {
+  private playRacketImpact(context?: AudioEventContext): void {
     if (!this.sfxNode) {
       return
     }
 
+    const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.58, 0, 1)
     const profile = audioEventProfile.racket_hit
     const frequency = profile.frequency * Phaser.Math.FloatBetween(0.96, 1.05)
-    this.playTone(this.sfxNode, frequency, profile.durationMs, profile.gain, profile.type, frequency * 0.9)
+    this.playTone(
+      this.sfxNode,
+      frequency,
+      profile.durationMs,
+      profile.gain * Phaser.Math.Linear(0.9, 1.18, intensity),
+      profile.type,
+      frequency * 0.9,
+    )
     this.playNoiseBurst(this.sfxNode, 34, 0.035, 1900, 1.6)
   }
 
-  private playBounceImpact(): void {
+  private playBounceImpact(context?: AudioEventContext): void {
     if (!this.sfxNode) {
       return
     }
 
+    const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.5, 0, 1)
     const profile = audioEventProfile.ground_bounce
     const frequency = profile.frequency * Phaser.Math.FloatBetween(0.92, 1.06)
-    this.playTone(this.sfxNode, frequency, profile.durationMs + 20, profile.gain, 'sine', frequency * 0.74)
+    this.playTone(
+      this.sfxNode,
+      frequency,
+      profile.durationMs + 20,
+      profile.gain * Phaser.Math.Linear(0.9, 1.2, intensity),
+      'sine',
+      frequency * 0.74,
+    )
   }
 
-  private playNetImpact(): void {
+  private playNetImpact(context?: AudioEventContext): void {
     if (!this.sfxNode) {
       return
     }
 
+    const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.6, 0, 1)
     const profile = audioEventProfile.net_hit
     const frequency = profile.frequency * Phaser.Math.FloatBetween(0.94, 1.04)
-    this.playTone(this.sfxNode, frequency, profile.durationMs, profile.gain, 'square', frequency * 1.18)
+    this.playTone(
+      this.sfxNode,
+      frequency,
+      profile.durationMs,
+      profile.gain * Phaser.Math.Linear(0.92, 1.18, intensity),
+      'square',
+      frequency * 1.18,
+    )
     this.playNoiseBurst(this.sfxNode, 84, 0.07, 1400, 2.4)
   }
 
-  private playOutCall(): void {
+  private playOutCall(context?: AudioEventContext): void {
     if (!this.sfxNode || !this.ambienceNode) {
       return
     }
 
+    const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.45, 0, 1)
     const profile = audioEventProfile.out_call
     const frequency = profile.frequency * Phaser.Math.FloatBetween(0.96, 1.03)
     this.playTone(this.sfxNode, frequency * 1.02, profile.durationMs + 24, profile.gain, profile.type, frequency * 0.9)
-    this.playCrowdReaction(0.34)
+    this.playCrowdReaction(Phaser.Math.Linear(0.3, 0.6, intensity))
   }
 
-  private playPointWin(): void {
+  private playPointWin(context?: AudioEventContext): void {
     if (!this.sfxNode || !this.ambienceNode) {
       return
     }
 
+    const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.7, 0, 1)
     const profile = audioEventProfile.point_win
     const baseFrequency = profile.frequency * Phaser.Math.FloatBetween(0.98, 1.04)
     this.playTone(this.sfxNode, baseFrequency, profile.durationMs + 40, profile.gain, 'triangle', baseFrequency * 1.03)
     this.playTone(this.sfxNode, baseFrequency * 1.25, profile.durationMs + 30, profile.gain * 0.64, 'triangle')
-    this.playCrowdReaction(0.7)
+    this.playCrowdReaction(Phaser.Math.Linear(0.56, 0.96, intensity))
   }
 
   private playProfileEvent(event: AudioEvent): void {
@@ -312,6 +585,65 @@ export class AudioSystem {
     this.sfxNode.gain.value = this.mix.sfx
     this.ambienceNode.gain.value = this.mix.ambience
     this.musicNode.gain.value = this.mix.music
+
+    if (this.crowdBedLoop) {
+      this.setSampleLoopVolume(this.crowdBedLoop, this.getCrowdBedLoopVolume())
+    }
+    if (this.musicLoop) {
+      this.setSampleLoopVolume(this.musicLoop, this.getMusicLoopVolume())
+    }
+  }
+
+  private getCrowdBedLoopVolume(): number {
+    return Phaser.Math.Clamp(audioTuning.sampleCrowdBedBaseVolume * this.channelMix('ambience'), 0, 1)
+  }
+
+  private getMusicLoopVolume(): number {
+    return Phaser.Math.Clamp(audioTuning.sampleMusicLoopBaseVolume * this.channelMix('music'), 0, 1)
+  }
+
+  private channelMix(channel: 'sfx' | 'ambience' | 'music'): number {
+    return Phaser.Math.Clamp(this.mix.master * this.mix[channel], 0, 1)
+  }
+
+  private setSampleLoopVolume(sound: Phaser.Sound.BaseSound | null, volume: number): void {
+    if (!sound) {
+      return
+    }
+
+    const candidate = sound as unknown as {
+      setVolume?: (value: number) => void
+      volume?: number
+    }
+    if (typeof candidate.setVolume === 'function') {
+      candidate.setVolume(volume)
+      return
+    }
+    if (typeof candidate.volume === 'number') {
+      candidate.volume = volume
+    }
+  }
+
+  private pickLoadedAudioKey(keys: readonly string[]): string | null {
+    const available = this.getLoadedAudioKeys(keys)
+    if (available.length === 0) {
+      return null
+    }
+    return Phaser.Utils.Array.GetRandom(available)
+  }
+
+  private getLoadedAudioKeys(keys: readonly string[]): string[] {
+    return keys.filter((key) => this.scene.cache.audio.exists(key))
+  }
+
+  private resetSampleTargets(): void {
+    this.sampleStemElapsedMs = 0
+    this.sampleLoopSwapElapsedMs = 0
+    this.sampleStemTargetMs = Phaser.Math.Between(audioTuning.sampleMusicStemMinMs, audioTuning.sampleMusicStemMaxMs)
+    this.sampleLoopSwapTargetMs = Phaser.Math.Between(
+      audioTuning.sampleMusicLoopSwapMinMs,
+      audioTuning.sampleMusicLoopSwapMaxMs,
+    )
   }
 
   private playTone(
