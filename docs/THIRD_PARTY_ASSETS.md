@@ -15,6 +15,13 @@ This file tracks all third-party assets vendored under `/Users/francescoamato/de
 - Core playback supports `LEGACY` and `CC0` modes with fallback to legacy per cue.
 - Background music is intentionally disabled for now (`audioTuning.musicEnabled = false`) while SFX/crowd remain active.
 - Phase D visual polish pack is integrated behind `Asset pack: CC0` with legacy fallback.
+- CC0 detour delivery is complete; roadmap execution now resumes from M6.
+
+## Operator Notes
+- Maintenance runbook: `/Users/francescoamato/dev/tennis-vibe-web/docs/ASSET_PACK_OPERATIONS.md`.
+- Required pre-commit gates for any CC0 change:
+  - `bun run check:cc0-assets`
+  - `bun run build`
 
 ## Source Packs
 - Kenney Impact Sounds (CC0): [kenney.nl/assets/impact-sounds](https://kenney.nl/assets/impact-sounds)

@@ -23,8 +23,8 @@ Workflow rules:
 | M2 | DONE | Ball/shot depth + layered controls | Spin/power/angle outcomes are clear and dependable |
 | M3 | DONE | Fair human-like AI | AI follows reaction/commitment constraints and is tactically beatable |
 | M4 | DONE | Animation and visual uplift | Character and court presentation reaches polished illustration quality |
-| M5 | IN PROGRESS | Audio uplift | Rich match soundscape with coherent SFX/ambience/music |
-| M6 | PLANNED | UX + onboarding polish | Menu/HUD/prompts are clear, professional, and helpful |
+| M5 | DONE | Audio uplift | Rich match soundscape with coherent SFX/ambience/music |
+| M6 | IN PROGRESS | UX + onboarding polish | Menu/HUD/prompts are clear, professional, and helpful |
 | M7 | PLANNED | Challenge drills | Three drills playable and integrated in loop |
 | M8 | PLANNED | Tuning + hardening | Stable performance, no critical regressions, tuned defaults frozen |
 
@@ -36,10 +36,19 @@ Workflow rules:
 | M2 | 00aa1f9 | `feat(m2): add layered shot shaping, spin feedback, and menu/pause UX refinements` | 2026-02-16 | approved and committed |
 | M3 | d264a7f | `feat(m3): make opponent AI fair with commitment and recovery windows` | 2026-02-16 | approved and committed |
 | M4 | 1a59c96 | `feat(m4): stabilize serve model and upgrade rally pace/depth` | 2026-02-17 | approved and committed |
-| M5 | _pending_ | _pending_ | _pending_ | |
+| M5 | 79fbabd | `feat(m5): add layered procedural match audio baseline` | 2026-02-17 | approved and committed |
 | M6 | _pending_ | _pending_ | _pending_ | |
 | M7 | _pending_ | _pending_ | _pending_ | |
 | M8 | _pending_ | _pending_ | _pending_ | |
+
+## CC0 Detour Log (Complete)
+| Phase | Commit SHA | Commit Message | Date | Notes |
+|---|---|---|---|---|
+| A | 79fbabd | `feat(m5): add layered procedural match audio baseline` | 2026-02-17 | checkpoint before CC0 detour |
+| B | 4996612 | `feat(detour): add CC0 registry, preload pipeline, attribution, and asset-pack toggle` | 2026-02-17 | approved and committed |
+| C | 6c04f45 | `feat(detour): integrate real CC0 match audio with legacy fallback (music off)` | 2026-02-17 | approved and committed |
+| D | 41827ee | `feat(detour): add CC0 visual polish pack with style-safe integration and rollback toggle` | 2026-02-17 | approved and committed |
+| E | _pending_ | `chore(detour): finalize CC0 asset documentation and handoff back to roadmap` | _pending_ | in review |
 
 ## Review Checklist Template
 - [ ] scope limited to current milestone
