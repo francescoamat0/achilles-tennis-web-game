@@ -48,7 +48,7 @@ Workflow rules:
 | B | 4996612 | `feat(detour): add CC0 registry, preload pipeline, attribution, and asset-pack toggle` | 2026-02-17 | approved and committed |
 | C | 6c04f45 | `feat(detour): integrate real CC0 match audio with legacy fallback (music off)` | 2026-02-17 | approved and committed |
 | D | 41827ee | `feat(detour): add CC0 visual polish pack with style-safe integration and rollback toggle` | 2026-02-17 | approved and committed |
-| E | _pending_ | `chore(detour): finalize CC0 asset documentation and handoff back to roadmap` | _pending_ | in review |
+| E | 74a2b1a | `chore(detour): finalize CC0 asset documentation and handoff back to roadmap` | 2026-02-17 | approved and committed |
 
 ## Review Checklist Template
 - [ ] scope limited to current milestone

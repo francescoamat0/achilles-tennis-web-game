@@ -6,6 +6,7 @@ import { resolveVisualSampleKey } from '../assets/visualSampleConfig'
 
 export type PauseMenuAction =
   | 'resume'
+  | 'menu'
   | 'restart'
   | 'toggle_debug'
   | 'toggle_coach'
@@ -33,6 +34,7 @@ export class PauseMenu {
   private readonly keys: {
     esc: Phaser.Input.Keyboard.Key
     resume: Phaser.Input.Keyboard.Key
+    menu: Phaser.Input.Keyboard.Key
     restart: Phaser.Input.Keyboard.Key
     debug: Phaser.Input.Keyboard.Key
     coach: Phaser.Input.Keyboard.Key
@@ -148,6 +150,7 @@ export class PauseMenu {
     this.keys = {
       esc: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC),
       resume: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R),
+      menu: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.N),
       restart: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M),
       debug: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
       coach: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.C),
@@ -202,6 +205,9 @@ export class PauseMenu {
     if (Phaser.Input.Keyboard.JustDown(this.keys.resume)) {
       return 'resume'
     }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.menu)) {
+      return 'menu'
+    }
     if (Phaser.Input.Keyboard.JustDown(this.keys.restart)) {
       return 'restart'
     }
@@ -250,8 +256,9 @@ export class PauseMenu {
 
   private getControlLegend(): string {
     return [
-      '[R/ESC] Resume   [M] Restart',
+      '[R/ESC] Resume   [N] Main menu   [M] Restart',
       '[D] Debug   [C] Coach   [P] Precision   [T] Aid   [A] Asset pack',
+      '[H] Toggle in-match help card',
       '[1/2] Master -/+',
       '[3/4] SFX -/+',
       '[5/6] Ambience -/+',

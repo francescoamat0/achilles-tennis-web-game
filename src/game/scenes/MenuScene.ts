@@ -87,7 +87,7 @@ export class MenuScene extends Phaser.Scene {
       .text(
         worldBounds.width / 2,
         worldBounds.height - 72,
-        'UP/DOWN select  LEFT/RIGHT change  ENTER start  ESC also starts',
+        'UP/DOWN select  LEFT/RIGHT change  ENTER start  ESC also starts  |  H in match: controls',
         {
           fontFamily: 'monospace',
           fontSize: '14px',
@@ -251,6 +251,7 @@ export class MenuScene extends Phaser.Scene {
       'E: topspin bias',
       'SHIFT: pace',
       'CTRL: safety',
+      'H: toggle in-match help card',
       'ESC: pause',
     ].join('\n')
   }

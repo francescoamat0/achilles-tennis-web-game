@@ -59,6 +59,11 @@ export class CourtScene extends Phaser.Scene {
   private readonly arenaDecorVisuals: Phaser.GameObjects.GameObject[] = []
   private modifierPromptBg!: Phaser.GameObjects.Rectangle
   private modifierPromptText!: Phaser.GameObjects.Text
+  private onboardingHudBg!: Phaser.GameObjects.Rectangle
+  private onboardingHudText!: Phaser.GameObjects.Text
+  private onboardingHudHintText!: Phaser.GameObjects.Text
+  private helpToggleKey: Phaser.Input.Keyboard.Key | null = null
+  private showOnboardingHud = false
   private matchOptions: MatchOptions = createDefaultMatchOptions()
   private trajectoryAidIntensity: TrajectoryAidIntensity = this.matchOptions.trajectoryAidIntensity
   private precisionModeEnabled = false
@@ -129,6 +134,7 @@ export class CourtScene extends Phaser.Scene {
     this.wasSafetyModifierActive = false
     this.modifierPromptRemainingMs = 0
     this.cc0TrailSampleRemainingMs = 0
+    this.showOnboardingHud = false
   }
 
   public create(): void {
@@ -166,11 +172,11 @@ export class CourtScene extends Phaser.Scene {
     this.createAimGuide()
     this.createBounceIndicator()
     this.createModifierPrompt()
+    this.createOnboardingHud()
     this.refreshVisualAssetPack()
     this.setDebugVisibility(this.debugEnabled)
 
     this.beginPoint(true)
-    this.coachingSystem.pushEvent({ type: 'match_start' }, this.time.now)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.clearArenaDecorVisuals()
       this.aimGuideReticleIcon?.destroy()
@@ -195,6 +201,7 @@ export class CourtScene extends Phaser.Scene {
       this.updateCoachPrompt()
       this.updateDebugText()
       this.updateScoreboardText()
+      this.updateOnboardingHud()
       return
     }
 
@@ -261,9 +268,16 @@ export class CourtScene extends Phaser.Scene {
     this.updateCoachPrompt()
     this.updateDebugText()
     this.updateScoreboardText()
+    this.updateOnboardingHud()
   }
 
   private handleGlobalInput(input: FrameInputState): void {
+    if (this.helpToggleKey && Phaser.Input.Keyboard.JustDown(this.helpToggleKey)) {
+      this.showOnboardingHud = !this.showOnboardingHud
+      this.ruleState = this.showOnboardingHud ? 'HELP_ON' : 'HELP_OFF'
+      this.ruleDetail = this.showOnboardingHud ? 'Control HUD visible' : 'Control HUD hidden'
+    }
+
     if (input.toggleMode) {
       this.applyAchillesMode(!this.achillesModeEnabled, false)
     }
@@ -318,6 +332,11 @@ export class CourtScene extends Phaser.Scene {
       this.pauseMenu.close()
       this.physics.world.resume()
       this.audioSystem.emit('pause_close')
+      return
+    }
+    if (action === 'menu') {
+      persistMatchOptions(this.matchOptions)
+      this.scene.start('MenuScene', { options: cloneMatchOptions(this.matchOptions) })
       return
     }
     if (action === 'restart') {
@@ -1198,6 +1217,87 @@ export class CourtScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(1251)
       .setVisible(false)
+  }
+
+  private createOnboardingHud(): void {
+    const width = 140
+    const height = 262
+    const centerX = worldBounds.width - width / 2 - 8
+    const centerY = 18 + height / 2
+
+    this.onboardingHudBg = this.add
+      .rectangle(centerX, centerY, width, height, 0x031328, 0.78)
+      .setStrokeStyle(1, 0x4e76af, 0.88)
+      .setScrollFactor(0)
+      .setDepth(1180)
+    this.onboardingHudText = this.add
+      .text(centerX - width / 2 + 8, centerY - height / 2 + 10, '', {
+        fontFamily: 'monospace',
+        fontSize: '10px',
+        color: '#d6e9ff',
+        lineSpacing: 1,
+      })
+      .setScrollFactor(0)
+      .setDepth(1181)
+    this.onboardingHudHintText = this.add
+      .text(worldBounds.width - 16, worldBounds.height - 18, 'H: show controls', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#b7cff0',
+      })
+      .setOrigin(1, 1)
+      .setScrollFactor(0)
+      .setDepth(1182)
+      .setVisible(false)
+
+    this.helpToggleKey = this.input.keyboard
+      ? this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.H)
+      : null
+    this.updateOnboardingHud()
+  }
+
+  private updateOnboardingHud(): void {
+    if (!this.onboardingHudBg || !this.onboardingHudText || !this.onboardingHudHintText) {
+      return
+    }
+
+    if (!this.showOnboardingHud) {
+      this.onboardingHudBg.setVisible(false)
+      this.onboardingHudText.setVisible(false)
+      this.onboardingHudHintText.setVisible(true)
+      return
+    }
+
+    const selectedShot = this.player.getSelectedShotType()
+    const shotLabel = selectedShot === 'flat' ? 'flat' : selectedShot === 'topspin' ? 'topspin' : 'slice'
+    const spinAbs = Math.round(Math.abs(this.playerSpinBias) * 100)
+    const spinLabel =
+      spinAbs < 4 ? 'neutral' : this.playerSpinBias > 0 ? `top +${spinAbs}%` : `back +${spinAbs}%`
+    const paceLabel = this.paceModifierActive ? 'pace ON' : 'pace off'
+    const safetyLabel = this.safetyModifierActive ? 'safety ON' : 'safety off'
+
+    this.onboardingHudBg.setVisible(true)
+    this.onboardingHudText.setVisible(true)
+    this.onboardingHudHintText.setVisible(false)
+    this.onboardingHudText.setText([
+      '[H] hide help',
+      '[WASD] move',
+      '[Mouse] aim',
+      '[LMB/SPACE] hit',
+      '[1] flat',
+      '[2] topspin',
+      '[3] slice',
+      '[Q/E] spin bias',
+      '[SHIFT] pace',
+      '[CTRL] safety',
+      '[ESC] pause',
+      '',
+      '-- state --',
+      `Shot: ${shotLabel}`,
+      `Spin: ${spinLabel}`,
+      `Pace: ${paceLabel === 'pace ON' ? 'ON' : 'off'}`,
+      `Safety: ${safetyLabel === 'safety ON' ? 'ON' : 'off'}`,
+    ])
   }
 
   private handleModifierFeedback(input: FrameInputState): void {
