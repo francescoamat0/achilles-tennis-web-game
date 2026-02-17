@@ -55,7 +55,7 @@ export class ReadabilitySystem {
     }
 
     const predictedBounce = this.predictBounce(ballState.position, ballState.velocity, ballState.height)
-    const likelyOut = predictedBounce ? !context.isInsidePlayableArea(predictedBounce) : false
+    const likelyOut = predictedBounce ? this.isLikelyOut(predictedBounce, context) : false
     const timeToBounce = predictedBounce
       ? Phaser.Math.Distance.Between(ballState.position.x, ballState.position.y, predictedBounce.x, predictedBounce.y) /
         Math.max(40, ballState.velocity.length())
@@ -219,5 +219,23 @@ export class ReadabilitySystem {
       position.x + velocity.x * timeToGround,
       position.y + velocity.y * timeToGround,
     )
+  }
+
+  private isLikelyOut(point: Phaser.Math.Vector2, context: ReadabilityContext): boolean {
+    if (context.isInsidePlayableArea(point)) {
+      return false
+    }
+
+    const tolerance = readabilityTuning.outTolerance
+    const probes = [
+      new Phaser.Math.Vector2(point.x + tolerance, point.y),
+      new Phaser.Math.Vector2(point.x - tolerance, point.y),
+      new Phaser.Math.Vector2(point.x, point.y + tolerance),
+      new Phaser.Math.Vector2(point.x, point.y - tolerance),
+      new Phaser.Math.Vector2(point.x + tolerance * 0.7, point.y + tolerance * 0.7),
+      new Phaser.Math.Vector2(point.x - tolerance * 0.7, point.y - tolerance * 0.7),
+    ]
+
+    return !probes.some((probe) => context.isInsidePlayableArea(probe))
   }
 }

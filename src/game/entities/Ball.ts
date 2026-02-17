@@ -69,10 +69,11 @@ export class Ball {
     dragMultiplier = 1,
     topSpin = 0,
     sideSpin = 0,
+    launchHeight = 18,
   ): void {
     this.position.set(originX, originY)
     this.previousPosition.set(originX, originY)
-    this.height = 18
+    this.height = launchHeight
     this.previousHeight = this.height
     this.bouncedThisFrame = false
     this.bounceMultiplier = bounceMultiplier
@@ -248,8 +249,8 @@ export class Ball {
     const radius = ballTuning.radius
     const minX = radius
     const maxX = worldBounds.width - radius
-    const minY = radius
-    const maxY = worldBounds.height - radius
+    const minY = -ballTuning.backBoundaryMargin
+    const maxY = worldBounds.height + ballTuning.backBoundaryMargin
 
     if (this.position.x < minX) {
       this.position.x = minX

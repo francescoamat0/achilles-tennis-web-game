@@ -45,7 +45,7 @@ export const courtDimensions = {
 } as const
 
 export const playerTuning = {
-  speed: 280,
+  speed: 350,
   radius: 14,
   boundsPadding: 24,
   netClearance: 18,

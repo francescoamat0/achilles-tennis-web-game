@@ -205,6 +205,7 @@ export class MenuScene extends Phaser.Scene {
       'Move: WASD   Aim: Mouse',
       'Hit: Hold click/release or SPACE',
       'Shots: 1 flat   2 topspin   3 slice',
+      'Serve slice: choose 3 before serve',
       'Q: backspin bias',
       'E: topspin bias',
       'SHIFT: pace',

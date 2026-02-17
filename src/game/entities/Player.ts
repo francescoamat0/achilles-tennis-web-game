@@ -3,6 +3,8 @@ import { playerTuning } from '../config/gameConfig'
 import { controlsTuning } from '../config/controlsConfig'
 import { shotPowerTuning, type ShotType } from '../config/shotConfig'
 
+type PlayerPose = 'idle' | 'run_a' | 'run_b' | 'hit'
+
 export class Player extends Phaser.Physics.Arcade.Sprite {
   private readonly aimDirection = new Phaser.Math.Vector2(0, -1)
   private readonly movementIntent = new Phaser.Math.Vector2()
@@ -18,6 +20,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private shotPowerMultiplier: number = shotPowerTuning.default
   private charging = false
   private chargeRatio = 0
+  private runCycleMs = 0
+  private currentPose: PlayerPose = 'idle'
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, 'player')
@@ -34,7 +38,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
     direction.scale(playerTuning.speed * this.movementSpeedMultiplier)
     this.setVelocity(direction.x, direction.y)
-    this.updateInjuredPose()
+    this.updateAnimationPose(direction, deltaMs)
 
     this.hitDurationRemainingMs = Math.max(0, this.hitDurationRemainingMs - deltaMs)
     this.hitCooldownRemainingMs = Math.max(0, this.hitCooldownRemainingMs - deltaMs)
@@ -92,10 +96,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   public setInjuredMode(enabled: boolean): void {
     this.injuredModeEnabled = enabled
-    this.setTexture(enabled ? 'player_achilles' : 'player')
-    if (!enabled) {
-      this.setAngle(0)
-    }
+    this.setTexture(this.resolveTextureKey(this.currentPose))
+    this.setAngle(enabled ? -1.2 : 0)
   }
 
   public getSelectedShotType(): ShotType {
@@ -185,18 +187,46 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  private updateInjuredPose(): void {
-    if (!this.injuredModeEnabled) {
-      return
+  private updateAnimationPose(direction: Phaser.Math.Vector2, deltaMs: number): void {
+    const speed = direction.length()
+    const moving = speed > 6
+    if (moving) {
+      const cycleMul = Phaser.Math.Clamp(speed / playerTuning.speed, 0.7, 1.8)
+      this.runCycleMs += deltaMs * cycleMul
+    }
+
+    const runPose: PlayerPose = Math.floor(this.runCycleMs / 125) % 2 === 0 ? 'run_a' : 'run_b'
+    const nextPose: PlayerPose = this.hitDurationRemainingMs > 0 ? 'hit' : moving ? runPose : 'idle'
+    if (nextPose !== this.currentPose) {
+      this.currentPose = nextPose
+      this.setTexture(this.resolveTextureKey(nextPose))
     }
 
     const body = this.body as Phaser.Physics.Arcade.Body | null
-    const speed = body ? body.velocity.length() : 0
-    if (speed > 8) {
-      this.setAngle(Math.sin(this.scene.time.now * 0.02) * 3.4)
+    const velocityX = body ? body.velocity.x : direction.x
+    if (nextPose === 'hit') {
+      this.setAngle(-5.2 + Phaser.Math.Clamp(velocityX / 70, -2.5, 2.5))
+      this.setScale(1.04, 0.96)
       return
     }
 
-    this.setAngle(-1.5)
+    if (moving) {
+      const runOsc = Math.sin(this.runCycleMs * 0.045)
+      const lean = Phaser.Math.Clamp(velocityX / 48, -7.5, 7.5)
+      this.setAngle((this.injuredModeEnabled ? -2.3 : -0.8) * runOsc + lean * 0.58)
+      this.setScale(1, 1)
+      return
+    }
+
+    this.setScale(1, 1)
+    this.setAngle(this.injuredModeEnabled ? -1.2 : 0)
+  }
+
+  private resolveTextureKey(pose: PlayerPose): string {
+    const baseKey = this.injuredModeEnabled ? 'player_achilles' : 'player'
+    if (pose === 'idle') {
+      return baseKey
+    }
+    return `${baseKey}_${pose}`
   }
 }

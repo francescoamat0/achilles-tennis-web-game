@@ -185,7 +185,11 @@ export class OpponentAISystem {
     }
 
     nextState.aiReactionRemainingMs = Math.max(0, nextState.aiReactionRemainingMs - input.deltaMs)
-    if (!input.canHitBall || nextState.aiReactionRemainingMs > 0) {
+    const forceEmergencyContact =
+      input.canHitBall &&
+      nextState.aiReactionRemainingMs <= aiTuning.emergencyReactionThresholdMs &&
+      input.ballHeight <= aiTuning.emergencyContactHeight
+    if (!input.canHitBall || (nextState.aiReactionRemainingMs > 0 && !forceEmergencyContact)) {
       return {
         state: nextState,
         moveTarget: nextState.aiPrepareTarget.clone(),
@@ -194,24 +198,12 @@ export class OpponentAISystem {
         aiMiss: false,
       }
     }
+    if (forceEmergencyContact) {
+      nextState.aiReactionRemainingMs = 0
+    }
 
     nextState.aiState = 'hit'
     const offBalanceRatio = this.getOffBalanceRatio(input.opponentPosition, nextState.aiPrepareTarget)
-    const missChance = Phaser.Math.Clamp(
-      profile.missChance + offBalanceRatio * aiTuning.offBalanceMissChanceMax,
-      0,
-      0.9,
-    )
-    if (Math.random() < missChance) {
-      nextState.aiRecoveryRemainingMs = aiTuning.recoveryPenaltyMs
-      return {
-        state: nextState,
-        moveTarget: nextState.aiPrepareTarget.clone(),
-        moveSpeed,
-        strike: null,
-        aiMiss: true,
-      }
-    }
 
     const shotDecision = this.tactics.pickShotDecision({
       difficulty: input.difficulty,
@@ -219,17 +211,26 @@ export class OpponentAISystem {
       playerPosition: input.playerPosition,
       opponentPosition: input.opponentPosition,
       opponentBounds: input.opponentBounds,
+      incomingBallPosition: input.ballPosition,
+      incomingBallVelocity: input.ballVelocity,
+      incomingBallHeight: input.ballHeight,
+      offBalanceRatio,
     })
     const targetVector = new Phaser.Math.Vector2(
       shotDecision.target.x - input.opponentPosition.x,
       shotDecision.target.y - input.opponentPosition.y,
     ).normalize()
     const offBalancePowerMul = 1 - offBalanceRatio * aiTuning.offBalancePowerPenaltyMax
-    const offBalanceErrorMul = Phaser.Math.Linear(1, 1.6, offBalanceRatio)
+    const offBalanceErrorMul = Phaser.Math.Linear(1, 1 + aiTuning.offBalanceErrorBoostMax, offBalanceRatio)
 
     nextState.aiPrepareArmed = false
     nextState.aiCommitLockRemainingMs = 0
     nextState.aiRecoveryRemainingMs = aiTuning.recoveryPenaltyMs
+    const timingSeverity = Phaser.Math.Clamp(
+      0.2 + offBalanceRatio * 0.2 + shotDecision.incomingPressure * 0.08 - shotDecision.counterWindow * 0.05,
+      0.12,
+      0.7,
+    )
 
     return {
       state: nextState,
@@ -239,9 +240,9 @@ export class OpponentAISystem {
         direction: targetVector,
         shotType: shotDecision.shotType,
         isServe: false,
-        extraErrorDeg: profile.errorDeg * 0.45 * shotDecision.errorMultiplier * offBalanceErrorMul,
+        extraErrorDeg: profile.errorDeg * 0.32 * shotDecision.errorMultiplier * offBalanceErrorMul,
         manualPowerMultiplier: shotDecision.powerMultiplier * offBalancePowerMul,
-        timingSeverity: 0.2 + offBalanceRatio * 0.2,
+        timingSeverity,
       },
       aiMiss: false,
     }

@@ -8,6 +8,7 @@ import { rulesTuning } from '../config/rulesConfig'
 import { aiDifficultyTuning, aiTuning, type AIDifficulty, type AIState } from '../config/aiConfig'
 import { matchTuning, type MatchPhase, type TrajectoryAidIntensity } from '../config/matchConfig'
 import { achillesModeTuning } from '../config/achillesConfig'
+import { ballTuning } from '../config/ballConfig'
 import { ScoringSystem, type Side } from '../systems/ScoringSystem'
 import { advancedShotTuning, type ShotType, type TimingQuality, shotPowerTuning } from '../config/shotConfig'
 import { ReadabilitySystem } from '../systems/ReadabilitySystem'
@@ -439,6 +440,23 @@ export class CourtScene extends Phaser.Scene {
       height + 148,
       36,
     )
+    g.fillStyle(0x9ec5ff, 0.06)
+    g.fillPoints(
+      [
+        new Phaser.Geom.Point(centerX - halfOuterW - 200, 0),
+        new Phaser.Geom.Point(centerX - halfOuterW - 44, centerY - halfOuterH + 12),
+        new Phaser.Geom.Point(centerX - halfOuterW - 8, centerY + halfOuterH + 40),
+      ],
+      true,
+    )
+    g.fillPoints(
+      [
+        new Phaser.Geom.Point(centerX + halfOuterW + 200, 0),
+        new Phaser.Geom.Point(centerX + halfOuterW + 44, centerY - halfOuterH + 12),
+        new Phaser.Geom.Point(centerX + halfOuterW + 8, centerY + halfOuterH + 40),
+      ],
+      true,
+    )
 
     g.fillStyle(0x081a4a, 0.96)
     g.fillPoints(
@@ -462,6 +480,19 @@ export class CourtScene extends Phaser.Scene {
 
     g.fillStyle(0x08153d, 0.95)
     g.fillRoundedRect(centerX - halfOuterW - 132, centerY - halfOuterH - 96, width + 264, 64, 16)
+    g.fillRoundedRect(centerX - halfOuterW - 132, centerY + halfOuterH + 32, width + 264, 44, 14)
+
+    const crowd = this.add.graphics()
+    crowd.fillStyle(0xb1cbff, 0.14)
+    for (let x = centerX - halfOuterW - 112; x <= centerX + halfOuterW + 112; x += 12) {
+      const topJitter = Math.sin(x * 0.07) * 1.7
+      const bottomJitter = Math.cos(x * 0.08) * 1.4
+      crowd.fillCircle(x, centerY - halfOuterH - 48 + topJitter, 1.6)
+      crowd.fillCircle(x, centerY + halfOuterH + 52 + bottomJitter, 1.5)
+    }
+    crowd.fillStyle(0x365693, 0.35)
+    crowd.fillRect(centerX - halfOuterW - 132, centerY - halfOuterH - 58, width + 264, 2)
+    crowd.fillRect(centerX - halfOuterW - 132, centerY + halfOuterH + 46, width + 264, 2)
 
     this.arenaTitleText = this.add
       .text(centerX, centerY - halfOuterH - 82, this.getArenaTitle(), {
@@ -495,6 +526,10 @@ export class CourtScene extends Phaser.Scene {
 
     g.fillStyle(courtPalette.courtInner, 1)
     g.fillRoundedRect(centerX - halfSinglesW, centerY - halfOuterH, singlesWidth, height, 16)
+    g.fillStyle(0xffffff, 0.045)
+    g.fillRoundedRect(centerX - halfSinglesW + 4, centerY - halfOuterH + 4, singlesWidth - 8, halfOuterH - 2, 10)
+    g.fillStyle(0x0f2d67, 0.1)
+    g.fillRoundedRect(centerX - halfSinglesW + 4, centerY, singlesWidth - 8, halfOuterH - 4, 10)
 
     g.lineStyle(stroke, courtPalette.line, 1)
 
@@ -520,8 +555,12 @@ export class CourtScene extends Phaser.Scene {
     const meshTop = netY - netHeight / 2
     const meshBottom = netY + netHeight / 2
 
-    g.fillStyle(courtPalette.net, 0.95)
+    g.fillStyle(courtPalette.net, 0.9)
     g.fillRect(netLeft, meshTop, netWidth, netHeight)
+    g.fillStyle(0xf8fcff, 0.96)
+    g.fillRect(netLeft, meshTop - 2, netWidth, 3)
+    g.fillStyle(0x8fa9d8, 0.36)
+    g.fillRect(netLeft, meshBottom - 1, netWidth, 2)
 
     g.lineStyle(2, courtPalette.netPost, 1)
     g.lineBetween(netLeft - 6, netY - 28, netLeft - 6, netY + 28)
@@ -535,6 +574,7 @@ export class CourtScene extends Phaser.Scene {
     g.lineBetween(netLeft, netY, netLeft + netWidth, netY)
 
     this.add.rectangle(centerX, centerY + 10, width + 10, 22, 0x0e1730, 0.22).setDepth(-1)
+    this.add.rectangle(centerX, centerY + halfOuterH + 18, width + 184, 42, 0x081533, 0.24).setDepth(-2)
   }
 
   private createPlayerTexture(): void {
@@ -597,23 +637,38 @@ export class CourtScene extends Phaser.Scene {
     racketHand: 'left' | 'right'
     crutchSide: 'left' | 'right'
   }): void {
-    if (this.textures.exists(style.normalKey) && this.textures.exists(style.achillesKey)) {
+    const poseVariants = ['idle', 'run_a', 'run_b', 'hit'] as const
+    const requiredKeys = poseVariants.flatMap((pose) => {
+      if (pose === 'idle') {
+        return [style.normalKey, style.achillesKey]
+      }
+      return [`${style.normalKey}_${pose}`, `${style.achillesKey}_${pose}`]
+    })
+    if (requiredKeys.every((key) => this.textures.exists(key))) {
       return
     }
 
     const size = 64
 
-    const normal = this.add.graphics()
-    normal.setVisible(false)
-    this.drawCharacterFrame(normal, style, false)
-    normal.generateTexture(style.normalKey, size, size)
-    normal.destroy()
+    for (const pose of poseVariants) {
+      const normalKey = pose === 'idle' ? style.normalKey : `${style.normalKey}_${pose}`
+      if (!this.textures.exists(normalKey)) {
+        const normal = this.add.graphics()
+        normal.setVisible(false)
+        this.drawCharacterFrame(normal, style, false, pose)
+        normal.generateTexture(normalKey, size, size)
+        normal.destroy()
+      }
 
-    const achilles = this.add.graphics()
-    achilles.setVisible(false)
-    this.drawCharacterFrame(achilles, style, true)
-    achilles.generateTexture(style.achillesKey, size, size)
-    achilles.destroy()
+      const achillesKey = pose === 'idle' ? style.achillesKey : `${style.achillesKey}_${pose}`
+      if (!this.textures.exists(achillesKey)) {
+        const achilles = this.add.graphics()
+        achilles.setVisible(false)
+        this.drawCharacterFrame(achilles, style, true, pose)
+        achilles.generateTexture(achillesKey, size, size)
+        achilles.destroy()
+      }
+    }
   }
 
   private drawCharacterFrame(
@@ -635,104 +690,125 @@ export class CourtScene extends Phaser.Scene {
       crutchSide: 'left' | 'right'
     },
     injured: boolean,
+    pose: 'idle' | 'run_a' | 'run_b' | 'hit',
   ): void {
+    const isRunA = pose === 'run_a'
+    const isRunB = pose === 'run_b'
+    const isHitPose = pose === 'hit'
+    const runStep = isRunA ? -1 : isRunB ? 1 : 0
+    const stride = runStep * (injured ? 2.1 : 2.8)
+    const torsoLift = isHitPose ? -1 : 0
     const centerX = 32
+    const racketHandSign = style.racketHand === 'right' ? 1 : -1
     const bodyShiftX = injured ? (style.crutchSide === 'right' ? -1 : 1) : 0
     const shadowAlpha = injured ? 0.3 : 0.24
-    const torsoTopY = injured ? 21 : 22
-    const leftKneeY = injured ? 42 : 40
-    const leftFootY = injured ? 49 : 50
-    const rightKneeY = injured ? 40 : 41
-    const rightFootY = 50
+    const torsoTopY = (injured ? 21 : 22) + torsoLift
+    const leftHipX = centerX - 5 + bodyShiftX - stride * 0.35
+    const rightHipX = centerX + 4 + bodyShiftX + stride * 0.35
+    const leftKneeY = (injured ? 42 : 40) + (runStep > 0 ? 2 : runStep < 0 ? -1 : 0) + (isHitPose ? 1 : 0)
+    const rightKneeY = (injured ? 40 : 41) + (runStep < 0 ? 2 : runStep > 0 ? -1 : 0) + (isHitPose ? 1 : 0)
+    const leftFootY = (injured ? 49 : 50) + (runStep > 0 ? 2 : runStep < 0 ? -1 : 0)
+    const rightFootY = 50 + (runStep < 0 ? 2 : runStep > 0 ? -1 : 0)
+    const leftFootX = centerX - 6 + bodyShiftX - stride
+    const rightFootX = centerX + 5 + bodyShiftX + stride
 
     g.fillStyle(style.shadowColor, shadowAlpha)
-    g.fillEllipse(centerX + bodyShiftX, 50, 31, 11)
+    g.fillEllipse(centerX + bodyShiftX, 50, 31 + Math.abs(stride) * 0.7, 10.6 + Math.abs(runStep) * 0.6)
 
     g.lineStyle(5, style.shortColor, 1)
-    g.lineBetween(centerX - 5 + bodyShiftX, 37, centerX - 5 + bodyShiftX, leftKneeY)
-    g.lineBetween(centerX + 4 + bodyShiftX, 37, centerX + 4 + bodyShiftX, rightKneeY)
+    g.lineBetween(leftHipX, 37 + torsoLift, leftHipX - stride * 0.2, leftKneeY)
+    g.lineBetween(rightHipX, 37 + torsoLift, rightHipX + stride * 0.2, rightKneeY)
     g.lineStyle(4, style.shortColor, 1)
-    g.lineBetween(centerX - 5 + bodyShiftX, leftKneeY, centerX - 6 + bodyShiftX, leftFootY)
-    g.lineBetween(centerX + 4 + bodyShiftX, rightKneeY, centerX + 5 + bodyShiftX, rightFootY)
+    g.lineBetween(leftHipX - stride * 0.2, leftKneeY, leftFootX, leftFootY)
+    g.lineBetween(rightHipX + stride * 0.2, rightKneeY, rightFootX, rightFootY)
 
     g.fillStyle(style.shoeColor, 1)
-    g.fillRoundedRect(centerX - 11 + bodyShiftX, leftFootY - 1, 10, 4, 1)
-    g.fillRoundedRect(centerX + 1 + bodyShiftX, rightFootY - 1, 10, 4, 1)
+    g.fillRoundedRect(leftFootX - 5, leftFootY - 1, 10, 4, 1)
+    g.fillRoundedRect(rightFootX - 4, rightFootY - 1, 10, 4, 1)
 
     g.fillStyle(style.shortColor, 1)
-    g.fillRoundedRect(centerX - 10 + bodyShiftX, 33, 20, 7, 2)
+    g.fillRoundedRect(centerX - 10 + bodyShiftX - stride * 0.16, 33 + torsoLift, 20, 7, 2)
 
+    const torsoLeanX = isHitPose ? -2.4 * racketHandSign : -stride * 0.18
     g.fillStyle(style.shirtColor, 1)
     g.fillPoints(
       [
-        new Phaser.Geom.Point(centerX - 11 + bodyShiftX, torsoTopY),
-        new Phaser.Geom.Point(centerX + 10 + bodyShiftX, torsoTopY + 1),
-        new Phaser.Geom.Point(centerX + 9 + bodyShiftX, 35),
-        new Phaser.Geom.Point(centerX - 8 + bodyShiftX, 36),
+        new Phaser.Geom.Point(centerX - 11 + bodyShiftX + torsoLeanX, torsoTopY),
+        new Phaser.Geom.Point(centerX + 10 + bodyShiftX + torsoLeanX, torsoTopY + 1),
+        new Phaser.Geom.Point(centerX + 9 + bodyShiftX + torsoLeanX, 35 + torsoLift),
+        new Phaser.Geom.Point(centerX - 8 + bodyShiftX + torsoLeanX, 36 + torsoLift),
       ],
       true,
     )
     g.lineStyle(2, style.outlineColor, 1)
     g.strokePoints(
       [
-        new Phaser.Geom.Point(centerX - 11 + bodyShiftX, torsoTopY),
-        new Phaser.Geom.Point(centerX + 10 + bodyShiftX, torsoTopY + 1),
-        new Phaser.Geom.Point(centerX + 9 + bodyShiftX, 35),
-        new Phaser.Geom.Point(centerX - 8 + bodyShiftX, 36),
+        new Phaser.Geom.Point(centerX - 11 + bodyShiftX + torsoLeanX, torsoTopY),
+        new Phaser.Geom.Point(centerX + 10 + bodyShiftX + torsoLeanX, torsoTopY + 1),
+        new Phaser.Geom.Point(centerX + 9 + bodyShiftX + torsoLeanX, 35 + torsoLift),
+        new Phaser.Geom.Point(centerX - 8 + bodyShiftX + torsoLeanX, 36 + torsoLift),
       ],
       true,
       true,
     )
     g.fillStyle(style.shirtAccentColor, 0.95)
-    g.fillRoundedRect(centerX - 3 + bodyShiftX, torsoTopY + 2, 8, 3, 1)
+    g.fillRoundedRect(centerX - 3 + bodyShiftX + torsoLeanX, torsoTopY + 2, 8, 3, 1)
 
-    const racketHandSign = style.racketHand === 'right' ? 1 : -1
-    const shoulderX = centerX + bodyShiftX + 8 * racketHandSign
+    const shoulderX = centerX + bodyShiftX + torsoLeanX + 8 * racketHandSign
     const shoulderY = torsoTopY + 7
-    const handX = centerX + bodyShiftX + 14 * racketHandSign
-    const handY = 35
-    const offArmX = centerX + bodyShiftX - 9 * racketHandSign
+    const handX = isHitPose
+      ? centerX + bodyShiftX + 19 * racketHandSign
+      : centerX + bodyShiftX + (14 + stride * 0.22) * racketHandSign
+    const handY = isHitPose ? 28 : 35 - runStep
+    const offArmX = centerX + bodyShiftX + torsoLeanX - 9 * racketHandSign + stride * 0.2
 
     g.lineStyle(3.8, style.skinColor, 1)
     g.lineBetween(shoulderX, shoulderY, handX, handY)
     g.lineStyle(3.4, style.skinColor, 0.95)
-    g.lineBetween(offArmX, shoulderY + 2, offArmX - 3 * racketHandSign, 35)
+    g.lineBetween(offArmX, shoulderY + 2, offArmX - (isHitPose ? 5 : 3) * racketHandSign, isHitPose ? 31 : 35 + runStep)
     g.fillStyle(style.skinColor, 1)
     g.fillCircle(handX, handY, 2.2)
 
-    const handleEndX = handX + 6 * racketHandSign
-    const handleEndY = handY - 8
-    const racketCenterX = handX + 9 * racketHandSign
-    const racketCenterY = handY - 15
+    const handleEndX = handX + (isHitPose ? 8 : 6) * racketHandSign
+    const handleEndY = handY - (isHitPose ? 6 : 8)
+    const racketCenterX = handX + (isHitPose ? 13 : 9) * racketHandSign
+    const racketCenterY = handY - (isHitPose ? 6 : 15)
+    const racketWidth = isHitPose ? 12 : 11
+    const racketHeight = isHitPose ? 16 : 15
     g.lineStyle(2.4, style.racketGripColor, 1)
     g.lineBetween(handX, handY, handleEndX, handleEndY)
     g.lineStyle(1.8, style.racketFrameColor, 1)
-    g.strokeEllipse(racketCenterX, racketCenterY, 11, 15)
+    g.strokeEllipse(racketCenterX, racketCenterY, racketWidth, racketHeight)
     g.lineStyle(1, style.racketStringColor, 0.92)
     g.lineBetween(racketCenterX - 2, racketCenterY - 6, racketCenterX - 2, racketCenterY + 6)
     g.lineBetween(racketCenterX + 2, racketCenterY - 6, racketCenterX + 2, racketCenterY + 6)
     g.lineBetween(racketCenterX - 3, racketCenterY, racketCenterX + 3, racketCenterY)
 
+    const headX = centerX + bodyShiftX + torsoLeanX + (isHitPose ? -0.9 * racketHandSign : 0)
+    const headY = 14 + torsoLift
     g.fillStyle(style.skinColor, 1)
-    g.fillCircle(centerX + bodyShiftX, 14, 7)
+    g.fillCircle(headX, headY, 7)
     g.lineStyle(2, style.outlineColor, 1)
-    g.strokeCircle(centerX + bodyShiftX, 14, 7)
+    g.strokeCircle(headX, headY, 7)
     g.fillStyle(style.hairColor, 0.95)
-    g.fillEllipse(centerX + bodyShiftX, 10, 9, 4)
+    g.fillEllipse(headX, headY - 4, 9, 4)
+    g.lineStyle(1, style.outlineColor, 0.45)
+    g.lineBetween(headX - 2, headY + 1, headX + 2, headY + 1)
 
     if (injured) {
       const crutchSign = style.crutchSide === 'right' ? 1 : -1
       const braceIsRight = crutchSign === 1
-      const braceX = braceIsRight ? centerX + 1 + bodyShiftX : centerX - 11 + bodyShiftX
+      const braceX = braceIsRight ? rightFootX - 4 : leftFootX - 4
       const braceY = braceIsRight ? rightFootY - 5 : leftFootY - 5
       g.fillStyle(style.braceColor, 0.98)
       g.fillRoundedRect(braceX, braceY, 9, 4, 1)
       g.lineStyle(1.8, 0xe6f2ff, 1)
       g.lineBetween(braceX + 1, braceY + 2, braceX + 8, braceY + 2)
-      const crutchTopX = centerX + bodyShiftX + 12 * crutchSign
-      const crutchTopY = 23
-      const crutchBottomX = centerX + bodyShiftX + 18 * crutchSign
-      const crutchBottomY = 52
+      const crutchSwing = isHitPose ? -1.2 * crutchSign : stride * 0.74
+      const crutchTopX = centerX + bodyShiftX + 12 * crutchSign + crutchSwing
+      const crutchTopY = 23 + (isHitPose ? -1 : 0)
+      const crutchBottomX = centerX + bodyShiftX + 18 * crutchSign + stride * 1.02
+      const crutchBottomY = 52 + (runStep === 0 ? 0 : runStep * (crutchSign === 1 ? -1 : 1))
       g.lineStyle(2.4, 0xf0f6ff, 1)
       g.lineBetween(crutchTopX, crutchTopY, crutchBottomX, crutchBottomY)
       g.fillStyle(0xf0f6ff, 1)
@@ -1146,6 +1222,7 @@ export class CourtScene extends Phaser.Scene {
       aiStep.moveSpeed,
       aiTuning.moveArriveDistance,
       aiTuning.moveSnapDistance,
+      deltaMs,
     )
 
     if (aiStep.aiMiss) {
@@ -1193,6 +1270,7 @@ export class CourtScene extends Phaser.Scene {
       actorPosition: new Phaser.Math.Vector2(actor.x, actor.y),
       actorSpeed,
       ballPosition: this.ball.getPosition(),
+      ballVelocity: this.ball.getVelocity(),
       serveAttempt: this.serveAttempt,
       spinBias,
       paceModifierActive,
@@ -1209,7 +1287,11 @@ export class CourtScene extends Phaser.Scene {
       strike.dragMultiplier,
       strike.topSpin,
       strike.sideSpin,
+      strike.launchHeight,
     )
+    if (side === 'opponent') {
+      this.opponent.triggerHitPose()
+    }
     this.audioSystem.emit(isServe ? 'serve_hit' : 'racket_hit')
     if (side === 'player') {
       this.coachingSystem.pushEvent({ type: 'shot_used', shotType }, this.time.now)
@@ -1500,6 +1582,7 @@ export class CourtScene extends Phaser.Scene {
       profile.moveSpeed,
       aiTuning.moveArriveDistance,
       aiTuning.moveSnapDistance,
+      deltaMs,
     )
   }
 
@@ -1533,6 +1616,10 @@ export class CourtScene extends Phaser.Scene {
       return false
     }
 
+    if (side === 'opponent' && this.shouldOpponentLeaveLikelyOutBall()) {
+      return false
+    }
+
     const actor = side === 'player' ? this.player : this.opponent
     const ballPosition = this.ball.getPosition()
     const distance = Phaser.Math.Distance.Between(actor.x, actor.y, ballPosition.x, ballPosition.y)
@@ -1557,6 +1644,98 @@ export class CourtScene extends Phaser.Scene {
     return true
   }
 
+  private shouldOpponentLeaveLikelyOutBall(): boolean {
+    if (
+      !this.shotActive ||
+      this.matchPhase !== 'rally' ||
+      this.expectedHitter !== 'opponent' ||
+      this.currentShotBounceCount > 0
+    ) {
+      return false
+    }
+
+    const ballPosition = this.ball.getPosition()
+    const ballVelocity = this.ball.getVelocity()
+    if (ballVelocity.y > -35) {
+      return false
+    }
+
+    const predictedBounce = this.predictFirstBouncePoint(
+      ballPosition,
+      ballVelocity,
+      this.ball.getHeight(),
+      this.ball.getTopSpin(),
+    )
+    if (!predictedBounce || this.isInsideSinglesCourt(predictedBounce)) {
+      return false
+    }
+
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const halfSinglesW = courtDimensions.singlesWidth / 2
+    const halfCourtH = courtDimensions.height / 2
+    const minX = centerX - halfSinglesW
+    const maxX = centerX + halfSinglesW
+    const minY = centerY - halfCourtH
+    const maxY = centerY + halfCourtH
+    const clearMargin = 8
+
+    const clearlyOut =
+      predictedBounce.x < minX - clearMargin ||
+      predictedBounce.x > maxX + clearMargin ||
+      predictedBounce.y < minY - clearMargin ||
+      predictedBounce.y > maxY + clearMargin
+    if (!clearlyOut) {
+      return false
+    }
+
+    return predictedBounce.y < centerY - 6
+  }
+
+  private predictFirstBouncePoint(
+    position: Phaser.Math.Vector2,
+    velocity: Phaser.Math.Vector3,
+    height: number,
+    topSpin: number,
+  ): Phaser.Math.Vector2 | null {
+    const deltaSeconds = 1 / 120
+    let x = position.x
+    let y = position.y
+    let z = Math.max(0, height)
+    let velocityX = velocity.x
+    let velocityY = velocity.y
+    let velocityZ = velocity.z
+    let spin = topSpin
+
+    for (let i = 0; i < 220; i += 1) {
+      const previousX = x
+      const previousY = y
+      const previousZ = z
+
+      const airDragFactor = Math.max(0, 1 - ballTuning.airDragPerSecond * deltaSeconds)
+      velocityX *= airDragFactor
+      velocityY *= airDragFactor
+      velocityZ -= (ballTuning.gravity + spin * ballTuning.topspinGravityInfluence) * deltaSeconds
+
+      x += velocityX * deltaSeconds
+      y += velocityY * deltaSeconds
+      z += velocityZ * deltaSeconds
+
+      const spinDecay = Phaser.Math.Clamp(ballTuning.spinDecayAirPerSecond * deltaSeconds, 0, 1)
+      spin = Phaser.Math.Linear(spin, 0, spinDecay)
+
+      if (z <= 0 && previousZ > 0) {
+        const t = previousZ / (previousZ - z)
+        return new Phaser.Math.Vector2(
+          previousX + (x - previousX) * t,
+          previousY + (y - previousY) * t,
+        )
+      }
+    }
+
+    return null
+  }
+
   private evaluateTimingForSide(side: Side): TimingEvaluation {
     if (this.matchPhase === 'pre_serve') {
       return { quality: 'perfect', severity: 0, delta: 0 }
@@ -1578,10 +1757,11 @@ export class CourtScene extends Phaser.Scene {
     const centerY = worldBounds.height / 2
     const halfOuterW = courtDimensions.width / 2
     const halfOuterH = courtDimensions.height / 2
+    const baselineRecoveryMargin = 140
     const minX = centerX - halfOuterW + playerTuning.boundsPadding
     const maxX = centerX + halfOuterW - playerTuning.boundsPadding
     const minY = centerY + playerTuning.netClearance
-    const maxY = centerY + halfOuterH - playerTuning.boundsPadding
+    const maxY = centerY + halfOuterH + baselineRecoveryMargin
 
     return new Phaser.Geom.Rectangle(minX, minY, maxX - minX, maxY - minY)
   }
@@ -1591,9 +1771,10 @@ export class CourtScene extends Phaser.Scene {
     const centerY = worldBounds.height / 2
     const halfOuterW = courtDimensions.width / 2
     const halfOuterH = courtDimensions.height / 2
+    const baselineRecoveryMargin = 140
     const minX = centerX - halfOuterW + playerTuning.boundsPadding
     const maxX = centerX + halfOuterW - playerTuning.boundsPadding
-    const minY = centerY - halfOuterH + playerTuning.boundsPadding
+    const minY = centerY - halfOuterH - baselineRecoveryMargin
     const maxY = centerY - playerTuning.netClearance
 
     return new Phaser.Geom.Rectangle(minX, minY, maxX - minX, maxY - minY)
@@ -1631,11 +1812,20 @@ export class CourtScene extends Phaser.Scene {
       return false
     }
 
-    if (ballVelocity.y >= -20) {
+    const netY = worldBounds.height / 2
+    if (ballPosition.y > netY + 160) {
       return false
     }
 
-    return ballPosition.y <= worldBounds.height / 2 + 120 && ballPosition.y >= this.opponentMovementBounds.top - 24
+    if (ballPosition.y < this.opponentMovementBounds.top - 30) {
+      return false
+    }
+
+    if (ballVelocity.y <= 16) {
+      return true
+    }
+
+    return ballPosition.y <= this.opponent.y + 128
   }
 
   private isSideOnRightCourt(side: Side, isDeuceCourt: boolean): boolean {
