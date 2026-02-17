@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { worldBounds } from '../config/gameConfig'
 import type { AIDifficulty } from '../config/aiConfig'
 import { assetPackModes, type TrajectoryAidIntensity } from '../config/matchConfig'
+import { resolveVisualSampleKey } from '../assets/visualSampleConfig'
 import { loadPersistedMatchOptions, persistMatchOptions } from '../persistence/matchOptionsStorage'
 import { cloneMatchOptions, createDefaultMatchOptions, type MatchOptions } from '../types/MatchOptions'
 
@@ -29,6 +30,9 @@ export class MenuScene extends Phaser.Scene {
     'debug',
   ]
   private readonly optionTexts: Phaser.GameObjects.Text[] = []
+  private controlsHelpBg: Phaser.GameObjects.Rectangle | null = null
+  private controlsHelpGloss: Phaser.GameObjects.Image | null = null
+  private startPlayIcon: Phaser.GameObjects.Image | null = null
   private menuKeys:
     | {
         up: Phaser.Input.Keyboard.Key
@@ -182,6 +186,8 @@ export class MenuScene extends Phaser.Scene {
       this.optionTexts[i].setText(`${prefix}${lines[field]}`)
       this.optionTexts[i].setColor(isSelected ? '#f8fdff' : '#b6cfee')
     }
+
+    this.refreshAssetPackStyling()
   }
 
   private startMatch(): void {
@@ -197,11 +203,21 @@ export class MenuScene extends Phaser.Scene {
 
   private createControlsHelpPanel(x: number, y: number, width: number): void {
     const height = 236
-    this.add
+    this.controlsHelpBg = this.add
       .rectangle(x, y, width, height, 0x04152d, 0.78)
       .setOrigin(0.5, 0)
       .setStrokeStyle(1, 0x355a93, 0.9)
       .setScrollFactor(0)
+    const panelKey = resolveVisualSampleKey(this, 'ui_panel')
+    if (panelKey) {
+      this.controlsHelpGloss = this.add
+        .image(x, y + height / 2, panelKey)
+        .setDisplaySize(width - 14, height - 12)
+        .setAlpha(0.26)
+        .setTint(0x79adff)
+        .setScrollFactor(0)
+        .setVisible(false)
+    }
     this.add
       .text(x - width / 2 + 14, y + 10, this.getControlsHelpCopy(), {
         fontFamily: 'monospace',
@@ -210,6 +226,18 @@ export class MenuScene extends Phaser.Scene {
         lineSpacing: 3,
       })
       .setScrollFactor(0)
+
+    const playIconKey = resolveVisualSampleKey(this, 'ui_icon_play')
+    if (playIconKey) {
+      this.startPlayIcon = this.add
+        .image(worldBounds.width / 2 - 334, 192, playIconKey)
+        .setOrigin(0.5)
+        .setScale(0.15)
+        .setAlpha(0.7)
+        .setTint(0xd7ebff)
+        .setScrollFactor(0)
+        .setVisible(false)
+    }
   }
 
   private getControlsHelpCopy(): string {
@@ -229,5 +257,25 @@ export class MenuScene extends Phaser.Scene {
 
   private persistOptions(): void {
     persistMatchOptions(this.options)
+  }
+
+  private refreshAssetPackStyling(): void {
+    const cc0Enabled = this.options.assetPackMode === 'cc0'
+    if (this.controlsHelpBg) {
+      this.controlsHelpBg.setFillStyle(0x04152d, cc0Enabled ? 0.64 : 0.78)
+      this.controlsHelpBg.setStrokeStyle(1, cc0Enabled ? 0x5079bd : 0x355a93, 0.9)
+    }
+    if (this.controlsHelpGloss) {
+      this.controlsHelpGloss.setVisible(cc0Enabled)
+    }
+    if (this.startPlayIcon) {
+      this.startPlayIcon.setVisible(cc0Enabled)
+      const startLine = this.optionTexts[0]
+      this.startPlayIcon.setPosition(startLine.x - 22, startLine.y + 17)
+      const selected = this.selectionIndex === 0
+      this.startPlayIcon.setScale(selected ? 0.165 : 0.15)
+      this.startPlayIcon.setAlpha(selected ? 0.92 : 0.68)
+      this.startPlayIcon.setTint(selected ? 0xecf7ff : 0xd7ebff)
+    }
   }
 }

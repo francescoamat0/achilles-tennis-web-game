@@ -14,12 +14,16 @@ This file tracks all third-party assets vendored under `/Users/francescoamato/de
 - Phase C audio pack integrated with real recorded assets.
 - Core playback supports `LEGACY` and `CC0` modes with fallback to legacy per cue.
 - Background music is intentionally disabled for now (`audioTuning.musicEnabled = false`) while SFX/crowd remain active.
-- Visual CC0 assets are pending Phase D.
+- Phase D visual polish pack is integrated behind `Asset pack: CC0` with legacy fallback.
 
 ## Source Packs
 - Kenney Impact Sounds (CC0): [kenney.nl/assets/impact-sounds](https://kenney.nl/assets/impact-sounds)
 - Kenney Interface Sounds (CC0): [kenney.nl/assets/interface-sounds](https://kenney.nl/assets/interface-sounds)
 - Kenney Music Jingles (CC0): [kenney.nl/assets/music-jingles](https://kenney.nl/assets/music-jingles)
+- Kenney Particle Pack (CC0): [kenney.nl/assets/particle-pack](https://kenney.nl/assets/particle-pack)
+- Kenney Retro Textures (CC0): [kenney.nl/assets/retro-textures-1](https://kenney.nl/assets/retro-textures-1)
+- Kenney UI Pack (CC0): [kenney.nl/assets/ui-pack](https://kenney.nl/assets/ui-pack)
+- Kenney Game Icons (CC0): [kenney.nl/assets/game-icons](https://kenney.nl/assets/game-icons)
 - Freesound (CC0 clips):
   - Tennis match ambience (`114052`): [freesound.org/people/huubjeroen/sounds/114052](https://freesound.org/people/huubjeroen/sounds/114052/)
   - Small crowd gasp (`264376`): [freesound.org/people/HowardV/sounds/264376](https://freesound.org/people/HowardV/sounds/264376/)
@@ -50,3 +54,13 @@ This file tracks all third-party assets vendored under `/Users/francescoamato/de
 | `cc0_music_loop_b_01` | `/public/assets/cc0/audio/music/loop_b_01.ogg` | Kenney Music Jingles | CC0 | Kenney |
 | `cc0_music_stem_pulse_01` | `/public/assets/cc0/audio/music/stem_pulse_01.ogg` | Kenney Music Jingles | CC0 | Kenney |
 | `cc0_music_stem_chime_01` | `/public/assets/cc0/audio/music/stem_chime_01.ogg` | Kenney Music Jingles | CC0 | Kenney |
+| `cc0_vfx_impact_01` | `/public/assets/cc0/visual/vfx/impact_spark_01.png` | Kenney Particle Pack | CC0 | Kenney |
+| `cc0_vfx_bounce_01` | `/public/assets/cc0/visual/vfx/bounce_dirt_01.png` | Kenney Particle Pack | CC0 | Kenney |
+| `cc0_vfx_net_01` | `/public/assets/cc0/visual/vfx/net_burst_01.png` | Kenney Particle Pack | CC0 | Kenney |
+| `cc0_vfx_trail_01` | `/public/assets/cc0/visual/vfx/trail_trace_01.png` | Kenney Particle Pack | CC0 | Kenney |
+| `cc0_arena_tiles_01` | `/public/assets/cc0/visual/arena/court_overlay_tiles_01.png` | Kenney Retro Textures | CC0 | Kenney |
+| `cc0_arena_decal_01` | `/public/assets/cc0/visual/arena/court_decal_pattern_01.png` | Kenney Retro Textures | CC0 | Kenney |
+| `cc0_arena_crowd_banner_01` | `/public/assets/cc0/visual/arena/crowd_banner_strip_01.png` | Kenney Retro Textures | CC0 | Kenney |
+| `cc0_ui_panel_01` | `/public/assets/cc0/visual/ui/panel_gloss_blue_01.png` | Kenney UI Pack | CC0 | Kenney |
+| `cc0_ui_icon_play_01` | `/public/assets/cc0/visual/ui/icon_play_outline_01.png` | Kenney UI Pack | CC0 | Kenney |
+| `cc0_ui_icon_target_01` | `/public/assets/cc0/visual/ui/icon_target_white_01.png` | Kenney Game Icons | CC0 | Kenney |

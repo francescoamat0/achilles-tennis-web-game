@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { worldBounds } from '../config/gameConfig'
 import type { MatchOptions } from '../types/MatchOptions'
 import { SettingsPanel } from './SettingsPanel'
+import { resolveVisualSampleKey } from '../assets/visualSampleConfig'
 
 export type PauseMenuAction =
   | 'resume'
@@ -23,7 +24,10 @@ export type PauseMenuAction =
 export class PauseMenu {
   private readonly container: Phaser.GameObjects.Container
   private readonly panel: Phaser.GameObjects.Rectangle
+  private readonly panelGloss: Phaser.GameObjects.Image | null
   private readonly title: Phaser.GameObjects.Text
+  private readonly controlsBg: Phaser.GameObjects.Rectangle
+  private readonly commandsIcon: Phaser.GameObjects.Image | null
   private readonly controls: Phaser.GameObjects.Text
   private readonly settingsPanel: SettingsPanel
   private readonly keys: {
@@ -61,6 +65,16 @@ export class PauseMenu {
     const panelChrome = scene.add.graphics().setScrollFactor(0)
     panelChrome.lineStyle(1, 0x274a88, 0.8)
     panelChrome.strokeRoundedRect(centerX - panelW / 2 + 14, centerY - panelH / 2 + 14, panelW - 28, panelH - 28, 10)
+    const panelGlossKey = resolveVisualSampleKey(scene, 'ui_panel')
+    this.panelGloss = panelGlossKey
+      ? scene.add
+          .image(centerX, centerY, panelGlossKey)
+          .setDisplaySize(panelW - 30, panelH - 36)
+          .setAlpha(0.28)
+          .setTint(0x7caeff)
+          .setScrollFactor(0)
+          .setVisible(false)
+      : null
 
     this.title = scene.add
       .text(centerX, centerY - 205, 'PAUSED', {
@@ -79,7 +93,7 @@ export class PauseMenu {
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
 
-    const controlsBg = scene.add
+    this.controlsBg = scene.add
       .rectangle(centerX, controlsY, 600, 178, 0x03142d, 0.72)
       .setOrigin(0.5, 0)
       .setStrokeStyle(1, 0x355a93, 0.9)
@@ -91,6 +105,17 @@ export class PauseMenu {
         color: '#f2f8ff',
       })
       .setScrollFactor(0)
+    const commandsIconKey = resolveVisualSampleKey(scene, 'ui_icon_target')
+    this.commandsIcon = commandsIconKey
+      ? scene.add
+          .image(centerX - 310, controlsY + 15, commandsIconKey)
+          .setScale(0.16)
+          .setAlpha(0.9)
+          .setTint(0xd9ecff)
+          .setOrigin(0.5)
+          .setScrollFactor(0)
+          .setVisible(false)
+      : null
 
     this.controls = scene.add
       .text(centerX - 288, controlsY + 30, this.getControlLegend(), {
@@ -103,10 +128,17 @@ export class PauseMenu {
     this.settingsPanel = new SettingsPanel(scene, centerX, settingsY, 600)
     this.settingsPanel.setDepth(1410)
 
-    this.container = scene.add
-      .container(0, 0, [this.panel, panelChrome, this.title, subtitle, controlsBg, controlsTitle, this.controls])
-      .setDepth(1400)
-      .setVisible(false)
+    const content: Phaser.GameObjects.GameObject[] = [this.panel]
+    if (this.panelGloss) {
+      content.push(this.panelGloss)
+    }
+    content.push(panelChrome, this.title, subtitle, this.controlsBg, controlsTitle)
+    if (this.commandsIcon) {
+      content.push(this.commandsIcon)
+    }
+    content.push(this.controls)
+
+    this.container = scene.add.container(0, 0, content).setDepth(1400).setVisible(false)
     this.settingsPanel.setVisible(false)
 
     const keyboard = scene.input.keyboard
@@ -137,6 +169,7 @@ export class PauseMenu {
     this.visible = true
     this.container.setVisible(true)
     this.settingsPanel.setVisible(true)
+    this.applyAssetPackStyling(options)
     this.settingsPanel.setState(options)
   }
 
@@ -154,6 +187,7 @@ export class PauseMenu {
     if (!this.visible) {
       return
     }
+    this.applyAssetPackStyling(options)
     this.settingsPanel.setState(options)
   }
 
@@ -223,5 +257,18 @@ export class PauseMenu {
       '[5/6] Ambience -/+',
       '[7/8] Music -/+',
     ].join('\n')
+  }
+
+  private applyAssetPackStyling(options: MatchOptions): void {
+    const cc0Enabled = options.assetPackMode === 'cc0'
+    this.panel.setFillStyle(0x020f24, cc0Enabled ? 0.92 : 0.94)
+    this.panel.setStrokeStyle(2, cc0Enabled ? 0x4d7acc : 0x3a63a9, 0.95)
+    this.controlsBg.setFillStyle(0x03142d, cc0Enabled ? 0.64 : 0.72)
+    if (this.panelGloss) {
+      this.panelGloss.setVisible(cc0Enabled)
+    }
+    if (this.commandsIcon) {
+      this.commandsIcon.setVisible(cc0Enabled)
+    }
   }
 }

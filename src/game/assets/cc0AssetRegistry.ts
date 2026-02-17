@@ -135,6 +135,66 @@ export const cc0AssetRegistry: readonly CC0AssetEntry[] = [
     kind: 'audio',
     domain: 'audio',
   },
+  {
+    key: 'cc0_vfx_impact_01',
+    path: '/assets/cc0/visual/vfx/impact_spark_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_vfx_bounce_01',
+    path: '/assets/cc0/visual/vfx/bounce_dirt_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_vfx_net_01',
+    path: '/assets/cc0/visual/vfx/net_burst_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_vfx_trail_01',
+    path: '/assets/cc0/visual/vfx/trail_trace_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_arena_tiles_01',
+    path: '/assets/cc0/visual/arena/court_overlay_tiles_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_arena_decal_01',
+    path: '/assets/cc0/visual/arena/court_decal_pattern_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_arena_crowd_banner_01',
+    path: '/assets/cc0/visual/arena/crowd_banner_strip_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_ui_panel_01',
+    path: '/assets/cc0/visual/ui/panel_gloss_blue_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_ui_icon_play_01',
+    path: '/assets/cc0/visual/ui/icon_play_outline_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
+  {
+    key: 'cc0_ui_icon_target_01',
+    path: '/assets/cc0/visual/ui/icon_target_white_01.png',
+    kind: 'image',
+    domain: 'visual',
+  },
 ]
 
 export function listCC0AssetKeys(domain: CC0AssetDomain): string[] {

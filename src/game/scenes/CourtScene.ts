@@ -9,6 +9,7 @@ import { aiDifficultyTuning, aiTuning, type AIDifficulty, type AIState } from '.
 import { matchTuning, type MatchPhase, type TrajectoryAidIntensity } from '../config/matchConfig'
 import { achillesModeTuning } from '../config/achillesConfig'
 import { ballTuning } from '../config/ballConfig'
+import { type VisualSampleCue, resolveVisualSampleKey } from '../assets/visualSampleConfig'
 import { ScoringSystem, type Side } from '../systems/ScoringSystem'
 import { advancedShotTuning, type ShotType, type TimingQuality, shotPowerTuning } from '../config/shotConfig'
 import { ReadabilitySystem } from '../systems/ReadabilitySystem'
@@ -53,7 +54,9 @@ export class CourtScene extends Phaser.Scene {
   private scorePlayerServeDot!: Phaser.GameObjects.Arc
   private scoreOpponentServeDot!: Phaser.GameObjects.Arc
   private aimGuide!: Phaser.GameObjects.Graphics
+  private aimGuideReticleIcon: Phaser.GameObjects.Image | null = null
   private bounceIndicator!: Phaser.GameObjects.Graphics
+  private readonly arenaDecorVisuals: Phaser.GameObjects.GameObject[] = []
   private modifierPromptBg!: Phaser.GameObjects.Rectangle
   private modifierPromptText!: Phaser.GameObjects.Text
   private matchOptions: MatchOptions = createDefaultMatchOptions()
@@ -103,6 +106,7 @@ export class CourtScene extends Phaser.Scene {
   private modifierPromptRemainingMs = 0
   private readonly modifierPromptDurationMs = 1900
   private achillesModeEnabled: boolean = achillesModeTuning.defaultEnabled
+  private cc0TrailSampleRemainingMs = 0
 
   private readonly scoring = new ScoringSystem()
 
@@ -124,6 +128,7 @@ export class CourtScene extends Phaser.Scene {
     this.wasPaceModifierActive = false
     this.wasSafetyModifierActive = false
     this.modifierPromptRemainingMs = 0
+    this.cc0TrailSampleRemainingMs = 0
   }
 
   public create(): void {
@@ -161,11 +166,15 @@ export class CourtScene extends Phaser.Scene {
     this.createAimGuide()
     this.createBounceIndicator()
     this.createModifierPrompt()
+    this.refreshVisualAssetPack()
     this.setDebugVisibility(this.debugEnabled)
 
     this.beginPoint(true)
     this.coachingSystem.pushEvent({ type: 'match_start' }, this.time.now)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.clearArenaDecorVisuals()
+      this.aimGuideReticleIcon?.destroy()
+      this.aimGuideReticleIcon = null
       this.audioSystem.destroy()
     })
   }
@@ -178,6 +187,9 @@ export class CourtScene extends Phaser.Scene {
 
     if (this.isPaused) {
       this.aimGuide.clear()
+      if (this.aimGuideReticleIcon) {
+        this.aimGuideReticleIcon.setVisible(false)
+      }
       this.resolvePauseMenuInput()
       this.updateModifierPrompt(delta)
       this.updateCoachPrompt()
@@ -242,6 +254,7 @@ export class CourtScene extends Phaser.Scene {
     })
     this.readabilitySystem.render(readabilityBallState, this.trajectoryAidIntensity)
     this.drawAimGuide()
+    this.updateCC0TrailEffects(delta)
     this.updateBounceIndicator(delta)
     this.updateModifierPrompt(delta)
     this.updateHitFlash(delta)
@@ -333,6 +346,7 @@ export class CourtScene extends Phaser.Scene {
     if (action === 'cycle_asset_pack') {
       this.matchOptions.assetPackMode = this.matchOptions.assetPackMode === 'legacy' ? 'cc0' : 'legacy'
       this.audioSystem.setAssetPackMode(this.matchOptions.assetPackMode)
+      this.refreshVisualAssetPack()
       this.ruleState = 'ASSET_PACK'
       this.ruleDetail = `Asset pack: ${this.matchOptions.assetPackMode.toUpperCase()}`
       persistMatchOptions(this.matchOptions)
@@ -592,6 +606,182 @@ export class CourtScene extends Phaser.Scene {
 
     this.add.rectangle(centerX, centerY + 10, width + 10, 22, 0x0e1730, 0.22).setDepth(-1)
     this.add.rectangle(centerX, centerY + halfOuterH + 18, width + 184, 42, 0x081533, 0.24).setDepth(-2)
+  }
+
+  private refreshVisualAssetPack(): void {
+    this.applyArenaDecorVisuals()
+    if (!this.isCC0VisualPackEnabled() && this.aimGuideReticleIcon) {
+      this.aimGuideReticleIcon.setVisible(false)
+    }
+  }
+
+  private clearArenaDecorVisuals(): void {
+    for (const visual of this.arenaDecorVisuals) {
+      visual.destroy()
+    }
+    this.arenaDecorVisuals.length = 0
+  }
+
+  private applyArenaDecorVisuals(): void {
+    this.clearArenaDecorVisuals()
+    if (!this.isCC0VisualPackEnabled()) {
+      return
+    }
+
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const halfOuterH = courtDimensions.height / 2
+    const halfSinglesW = courtDimensions.singlesWidth / 2
+
+    const arenaKey = this.resolveCC0VisualCueKey('arena')
+    if (arenaKey) {
+      const arenaOverlay = this.add
+        .tileSprite(centerX, centerY, worldBounds.width - 28, worldBounds.height - 22, arenaKey)
+        .setTint(0x87b3ff)
+        .setAlpha(0.09)
+        .setDepth(2)
+      this.arenaDecorVisuals.push(arenaOverlay)
+    }
+
+    const decalKey = this.resolveCC0VisualCueKey('arena_decal')
+    if (decalKey) {
+      const courtDecal = this.add
+        .tileSprite(centerX, centerY, courtDimensions.singlesWidth - 26, courtDimensions.height - 24, decalKey)
+        .setTint(0x8ab4ff)
+        .setAlpha(0.12)
+        .setDepth(2)
+      this.arenaDecorVisuals.push(courtDecal)
+    }
+
+    const crowdKey = this.resolveCC0VisualCueKey('crowd')
+    if (crowdKey) {
+      const crowdTop = this.add
+        .tileSprite(centerX, centerY - halfOuterH - 62, courtDimensions.width + 260, 30, crowdKey)
+        .setTint(0x7ca7e8)
+        .setAlpha(0.2)
+        .setDepth(2)
+      const crowdBottom = this.add
+        .tileSprite(centerX, centerY + halfOuterH + 58, courtDimensions.width + 260, 30, crowdKey)
+        .setTint(0x6b95d6)
+        .setAlpha(0.17)
+        .setDepth(2)
+      this.arenaDecorVisuals.push(crowdTop, crowdBottom)
+    }
+
+    const baselineShineTop = this.add
+      .rectangle(centerX, centerY - halfOuterH + 8, courtDimensions.singlesWidth - 18, 2, 0xd7e8ff, 0.26)
+      .setDepth(3)
+    const baselineShineBottom = this.add
+      .rectangle(centerX, centerY + halfOuterH - 8, courtDimensions.singlesWidth - 18, 2, 0xd7e8ff, 0.21)
+      .setDepth(3)
+    const alleyGlowLeft = this.add
+      .rectangle(centerX - halfSinglesW - 8, centerY, 4, courtDimensions.height - 22, 0x95beff, 0.1)
+      .setDepth(2)
+    const alleyGlowRight = this.add
+      .rectangle(centerX + halfSinglesW + 8, centerY, 4, courtDimensions.height - 22, 0x95beff, 0.1)
+      .setDepth(2)
+    this.arenaDecorVisuals.push(baselineShineTop, baselineShineBottom, alleyGlowLeft, alleyGlowRight)
+  }
+
+  private isCC0VisualPackEnabled(): boolean {
+    return this.matchOptions.assetPackMode === 'cc0'
+  }
+
+  private resolveCC0VisualCueKey(cue: VisualSampleCue): string | null {
+    if (!this.isCC0VisualPackEnabled()) {
+      return null
+    }
+    return resolveVisualSampleKey(this, cue)
+  }
+
+  private getOrCreateAimGuideReticleIcon(textureKey: string): Phaser.GameObjects.Image {
+    if (!this.aimGuideReticleIcon) {
+      this.aimGuideReticleIcon = this.add
+        .image(0, 0, textureKey)
+        .setDepth(950)
+        .setVisible(false)
+        .setBlendMode(Phaser.BlendModes.ADD)
+    }
+    if (this.aimGuideReticleIcon.texture.key !== textureKey) {
+      this.aimGuideReticleIcon.setTexture(textureKey)
+    }
+    return this.aimGuideReticleIcon
+  }
+
+  private spawnCC0Vfx(
+    cue: Extract<VisualSampleCue, 'impact' | 'bounce' | 'net' | 'trail'>,
+    x: number,
+    y: number,
+    options: {
+      scale: number
+      alpha: number
+      durationMs: number
+      tint?: number
+      blendMode?: string | number
+    },
+  ): void {
+    const key = this.resolveCC0VisualCueKey(cue)
+    if (!key) {
+      return
+    }
+
+    const effect = this.add
+      .image(x, y, key)
+      .setScale(options.scale)
+      .setAlpha(options.alpha)
+      .setAngle(Phaser.Math.Between(-18, 18))
+      .setDepth(y + 18)
+    if (options.tint !== undefined) {
+      effect.setTint(options.tint)
+    }
+    if (options.blendMode !== undefined) {
+      effect.setBlendMode(options.blendMode)
+    }
+
+    this.tweens.add({
+      targets: effect,
+      alpha: 0,
+      scaleX: effect.scaleX * 1.36,
+      scaleY: effect.scaleY * 1.36,
+      duration: options.durationMs,
+      ease: 'Cubic.Out',
+      onComplete: () => {
+        effect.destroy()
+      },
+    })
+  }
+
+  private updateCC0TrailEffects(deltaMs: number): void {
+    if (!this.isCC0VisualPackEnabled()) {
+      this.cc0TrailSampleRemainingMs = 0
+      return
+    }
+    if (!this.shotActive) {
+      this.cc0TrailSampleRemainingMs = 0
+      return
+    }
+
+    const speed = this.ball.getVelocity().length()
+    if (speed < 420) {
+      return
+    }
+
+    this.cc0TrailSampleRemainingMs -= deltaMs
+    if (this.cc0TrailSampleRemainingMs > 0) {
+      return
+    }
+    this.cc0TrailSampleRemainingMs = 46
+
+    const ballPosition = this.ball.getPosition()
+    const trailY = ballPosition.y - this.ball.getHeight() * ballTuning.heightToScreenOffset * 0.84
+    const speedMul = Phaser.Math.Clamp(speed / 920, 0.72, 1.24)
+    this.spawnCC0Vfx('trail', ballPosition.x, trailY, {
+      scale: 0.06 * speedMul,
+      alpha: 0.26,
+      durationMs: 150,
+      tint: 0xbdd8ff,
+      blendMode: Phaser.BlendModes.ADD,
+    })
   }
 
   private createPlayerTexture(): void {
@@ -1314,6 +1504,13 @@ export class CourtScene extends Phaser.Scene {
       actor: side,
       intensity: strikeIntensity,
     })
+    this.spawnCC0Vfx('impact', actor.x + strike.launchDirection.x * 12, actor.y + strike.launchDirection.y * 12, {
+      scale: Phaser.Math.Linear(0.084, 0.138, strikeIntensity),
+      alpha: 0.58,
+      durationMs: 170,
+      tint: side === 'player' ? 0xcde6ff : 0xb7ddff,
+      blendMode: Phaser.BlendModes.ADD,
+    })
     if (side === 'player') {
       this.coachingSystem.pushEvent({ type: 'shot_used', shotType }, this.time.now)
       if (!isServe && timing.quality !== 'perfect') {
@@ -1363,6 +1560,14 @@ export class CourtScene extends Phaser.Scene {
     this.audioSystem.emit('net_hit', {
       intensity: Phaser.Math.Clamp(this.ball.getVelocity().length() / 520, 0.25, 1),
     })
+    const netHitPoint = this.ball.getPosition()
+    this.spawnCC0Vfx('net', netHitPoint.x, worldBounds.height / 2 - 2, {
+      scale: 0.125,
+      alpha: 0.62,
+      durationMs: 200,
+      tint: 0xddeeff,
+      blendMode: Phaser.BlendModes.ADD,
+    })
 
     const netOutcome = this.rulesEngine.resolveNetContact(this.currentShotIsServe, this.rallyLastHitter)
     if (netOutcome.type === 'serve_fault') {
@@ -1389,6 +1594,13 @@ export class CourtScene extends Phaser.Scene {
 
     this.currentShotBounceCount += 1
     const bouncePoint = this.ball.getLastBouncePosition()
+    this.spawnCC0Vfx('bounce', bouncePoint.x, bouncePoint.y - 1, {
+      scale: 0.112,
+      alpha: 0.5,
+      durationMs: 220,
+      tint: 0xded6b0,
+      blendMode: Phaser.BlendModes.NORMAL,
+    })
     const bounceOutcome = this.rulesEngine.resolveBounce({
       currentShotIsServe: this.currentShotIsServe,
       currentShotBounceCount: this.currentShotBounceCount,
@@ -1566,6 +1778,20 @@ export class CourtScene extends Phaser.Scene {
 
     this.aimGuide.lineStyle(2, lineColor, 0.62)
     this.aimGuide.lineBetween(startX, startY, endX, endY)
+    const reticleKey = this.resolveCC0VisualCueKey('ui_icon_target')
+    if (reticleKey) {
+      const reticle = this.getOrCreateAimGuideReticleIcon(reticleKey)
+      reticle.setPosition(endX, endY)
+      reticle.setScale(isHitActive ? 0.152 : 0.138)
+      reticle.setAlpha(isHitActive ? 0.94 : 0.78)
+      reticle.setTint(lineColor)
+      reticle.setVisible(true)
+      return
+    }
+
+    if (this.aimGuideReticleIcon) {
+      this.aimGuideReticleIcon.setVisible(false)
+    }
     this.aimGuide.lineStyle(1.4, courtPalette.playerOutline, 0.72)
     this.aimGuide.strokeCircle(endX, endY, controlsTuning.reticleRadius)
     this.aimGuide.fillStyle(courtPalette.aimReticle, 0.3)
