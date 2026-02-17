@@ -24,21 +24,32 @@ export const audioTuning = {
     ambience: 0.58,
     music: 0.44,
   } satisfies AudioMixState,
-  ambiencePulseMs: 2400,
+  ambiencePulseMinMs: 900,
+  ambiencePulseMaxMs: 1800,
   ambienceVolumeJitter: 0.06,
-  musicPulseMs: 3200,
+  musicStepMs: 420,
+  musicPadGain: 0.055,
+  musicLeadGain: 0.075,
+  musicScaleHz: [174.61, 196, 220, 246.94, 293.66, 329.63, 392] as const,
+  musicProgression: [
+    [0, 2, 4],
+    [1, 3, 5],
+    [0, 2, 5],
+    [2, 4, 6],
+  ] as const,
+  musicLeadPattern: [0, 2, 4, 2, 1, 3, 5, 3] as const,
 }
 
 export const audioEventProfile: Record<
   AudioEvent,
   { frequency: number; durationMs: number; gain: number; type: OscillatorType }
 > = {
-  serve_hit: { frequency: 178, durationMs: 62, gain: 0.35, type: 'triangle' },
-  racket_hit: { frequency: 220, durationMs: 50, gain: 0.3, type: 'triangle' },
+  serve_hit: { frequency: 182, durationMs: 64, gain: 0.4, type: 'triangle' },
+  racket_hit: { frequency: 224, durationMs: 52, gain: 0.34, type: 'triangle' },
   ground_bounce: { frequency: 142, durationMs: 40, gain: 0.25, type: 'sine' },
   net_hit: { frequency: 118, durationMs: 90, gain: 0.32, type: 'square' },
-  out_call: { frequency: 268, durationMs: 140, gain: 0.22, type: 'sawtooth' },
-  point_win: { frequency: 312, durationMs: 190, gain: 0.26, type: 'triangle' },
+  out_call: { frequency: 268, durationMs: 140, gain: 0.24, type: 'sawtooth' },
+  point_win: { frequency: 312, durationMs: 190, gain: 0.28, type: 'triangle' },
   ui_move: { frequency: 420, durationMs: 30, gain: 0.16, type: 'square' },
   ui_confirm: { frequency: 500, durationMs: 52, gain: 0.2, type: 'triangle' },
   pause_open: { frequency: 260, durationMs: 70, gain: 0.2, type: 'sine' },
