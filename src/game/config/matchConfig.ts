@@ -1,5 +1,7 @@
 export type MatchPhase = 'pre_serve' | 'rally' | 'between_points'
 export type TrajectoryAidIntensity = 'off' | 'normal' | 'high'
+export type AssetPackMode = 'legacy' | 'cc0'
+export const assetPackModes: readonly AssetPackMode[] = ['legacy', 'cc0']
 
 export const matchTuning = {
   betweenPointsDelayMs: 900,
@@ -30,4 +32,5 @@ export const defaultMatchOptions = {
   trajectoryAidIntensity: 'normal' as TrajectoryAidIntensity,
   precisionMode: false,
   debugEnabled: false,
+  assetPackMode: 'legacy' as AssetPackMode,
 } as const

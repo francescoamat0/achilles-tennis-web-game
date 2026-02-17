@@ -1,8 +1,9 @@
 import Phaser from 'phaser'
 import { worldBounds } from '../config/gameConfig'
 import type { AIDifficulty } from '../config/aiConfig'
-import type { TrajectoryAidIntensity } from '../config/matchConfig'
-import { createDefaultMatchOptions, type MatchOptions } from '../types/MatchOptions'
+import { assetPackModes, type TrajectoryAidIntensity } from '../config/matchConfig'
+import { loadPersistedMatchOptions, persistMatchOptions } from '../persistence/matchOptionsStorage'
+import { cloneMatchOptions, createDefaultMatchOptions, type MatchOptions } from '../types/MatchOptions'
 
 type MenuField =
   | 'start'
@@ -11,6 +12,7 @@ type MenuField =
   | 'coach'
   | 'trajectory'
   | 'precision'
+  | 'asset_pack'
   | 'debug'
 
 export class MenuScene extends Phaser.Scene {
@@ -23,6 +25,7 @@ export class MenuScene extends Phaser.Scene {
     'coach',
     'trajectory',
     'precision',
+    'asset_pack',
     'debug',
   ]
   private readonly optionTexts: Phaser.GameObjects.Text[] = []
@@ -39,6 +42,11 @@ export class MenuScene extends Phaser.Scene {
 
   constructor() {
     super('MenuScene')
+  }
+
+  public init(data?: { options?: MatchOptions }): void {
+    const source = data?.options ?? loadPersistedMatchOptions()
+    this.options = cloneMatchOptions(source)
   }
 
   public create(): void {
@@ -142,6 +150,8 @@ export class MenuScene extends Phaser.Scene {
       this.options.trajectoryAidIntensity = this.cycle(values, this.options.trajectoryAidIntensity, direction)
     } else if (field === 'precision') {
       this.options.precisionMode = !this.options.precisionMode
+    } else if (field === 'asset_pack') {
+      this.options.assetPackMode = this.cycle(assetPackModes, this.options.assetPackMode, direction)
     } else if (field === 'debug') {
       this.options.debugEnabled = !this.options.debugEnabled
     } else if (field === 'start') {
@@ -149,6 +159,7 @@ export class MenuScene extends Phaser.Scene {
       return
     }
 
+    this.persistOptions()
     this.refreshTexts()
   }
 
@@ -160,6 +171,7 @@ export class MenuScene extends Phaser.Scene {
       coach: `Coach hints: ${this.options.coachHints ? 'ON' : 'OFF'}`,
       trajectory: `Trajectory aid: ${this.options.trajectoryAidIntensity.toUpperCase()}`,
       precision: `Precision mode: ${this.options.precisionMode ? 'ON' : 'OFF'}`,
+      asset_pack: `Asset pack: ${this.options.assetPackMode.toUpperCase()}`,
       debug: `Debug overlay: ${this.options.debugEnabled ? 'ON' : 'OFF'}`,
     }
 
@@ -173,7 +185,8 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private startMatch(): void {
-    this.scene.start('CourtScene', { options: this.options })
+    this.persistOptions()
+    this.scene.start('CourtScene', { options: cloneMatchOptions(this.options) })
   }
 
   private cycle<T>(values: readonly T[], current: T, direction: -1 | 1): T {
@@ -212,5 +225,9 @@ export class MenuScene extends Phaser.Scene {
       'CTRL: safety',
       'ESC: pause',
     ].join('\n')
+  }
+
+  private persistOptions(): void {
+    persistMatchOptions(this.options)
   }
 }

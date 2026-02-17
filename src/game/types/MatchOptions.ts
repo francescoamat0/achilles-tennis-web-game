@@ -1,6 +1,6 @@
 import type { AIDifficulty } from '../config/aiConfig'
 import { audioTuning, type AudioMixState } from '../config/audioConfig'
-import { defaultMatchOptions, type TrajectoryAidIntensity } from '../config/matchConfig'
+import { defaultMatchOptions, type AssetPackMode, type TrajectoryAidIntensity } from '../config/matchConfig'
 
 export type MatchOptions = {
   difficulty: AIDifficulty
@@ -9,6 +9,7 @@ export type MatchOptions = {
   trajectoryAidIntensity: TrajectoryAidIntensity
   precisionMode: boolean
   debugEnabled: boolean
+  assetPackMode: AssetPackMode
   audioMix: AudioMixState
 }
 
@@ -20,6 +21,14 @@ export function createDefaultMatchOptions(): MatchOptions {
     trajectoryAidIntensity: defaultMatchOptions.trajectoryAidIntensity,
     precisionMode: defaultMatchOptions.precisionMode,
     debugEnabled: defaultMatchOptions.debugEnabled,
+    assetPackMode: defaultMatchOptions.assetPackMode,
     audioMix: { ...audioTuning.defaultMix },
+  }
+}
+
+export function cloneMatchOptions(options: MatchOptions): MatchOptions {
+  return {
+    ...options,
+    audioMix: { ...options.audioMix },
   }
 }

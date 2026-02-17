@@ -9,6 +9,7 @@ export type PauseMenuAction =
   | 'toggle_debug'
   | 'toggle_coach'
   | 'toggle_precision'
+  | 'cycle_asset_pack'
   | 'cycle_trajectory'
   | 'mix_master_up'
   | 'mix_master_down'
@@ -32,6 +33,7 @@ export class PauseMenu {
     debug: Phaser.Input.Keyboard.Key
     coach: Phaser.Input.Keyboard.Key
     precision: Phaser.Input.Keyboard.Key
+    assetPack: Phaser.Input.Keyboard.Key
     trajectory: Phaser.Input.Keyboard.Key
     one: Phaser.Input.Keyboard.Key
     two: Phaser.Input.Keyboard.Key
@@ -78,7 +80,7 @@ export class PauseMenu {
       .setScrollFactor(0)
 
     const controlsBg = scene.add
-      .rectangle(centerX, controlsY, 600, 154, 0x03142d, 0.72)
+      .rectangle(centerX, controlsY, 600, 178, 0x03142d, 0.72)
       .setOrigin(0.5, 0)
       .setStrokeStyle(1, 0x355a93, 0.9)
       .setScrollFactor(0)
@@ -118,6 +120,7 @@ export class PauseMenu {
       debug: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
       coach: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.C),
       precision: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P),
+      assetPack: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A),
       trajectory: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.T),
       one: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ONE),
       two: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.TWO),
@@ -177,6 +180,9 @@ export class PauseMenu {
     if (Phaser.Input.Keyboard.JustDown(this.keys.precision)) {
       return 'toggle_precision'
     }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.assetPack)) {
+      return 'cycle_asset_pack'
+    }
     if (Phaser.Input.Keyboard.JustDown(this.keys.trajectory)) {
       return 'cycle_trajectory'
     }
@@ -211,7 +217,7 @@ export class PauseMenu {
   private getControlLegend(): string {
     return [
       '[R/ESC] Resume   [M] Restart',
-      '[D] Debug   [C] Coach   [P] Precision   [T] Aid',
+      '[D] Debug   [C] Coach   [P] Precision   [T] Aid   [A] Asset pack',
       '[1/2] Master -/+',
       '[3/4] SFX -/+',
       '[5/6] Ambience -/+',

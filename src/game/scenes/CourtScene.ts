@@ -21,7 +21,8 @@ import { OpponentAISystem } from '../systems/OpponentAISystem'
 import { CoachOverlay } from '../ui/CoachOverlay'
 import { PauseMenu, type PauseMenuAction } from '../ui/PauseMenu'
 import { AudioSystem } from '../systems/AudioSystem'
-import { createDefaultMatchOptions, type MatchOptions } from '../types/MatchOptions'
+import { loadPersistedMatchOptions, persistMatchOptions } from '../persistence/matchOptionsStorage'
+import { cloneMatchOptions, createDefaultMatchOptions, type MatchOptions } from '../types/MatchOptions'
 import type { AudioMixState } from '../config/audioConfig'
 
 export class CourtScene extends Phaser.Scene {
@@ -110,7 +111,8 @@ export class CourtScene extends Phaser.Scene {
   }
 
   public init(data?: { options?: MatchOptions }): void {
-    this.matchOptions = data?.options ? { ...data.options, audioMix: { ...data.options.audioMix } } : createDefaultMatchOptions()
+    const sourceOptions = data?.options ?? loadPersistedMatchOptions()
+    this.matchOptions = cloneMatchOptions(sourceOptions)
     this.aiDifficulty = this.matchOptions.difficulty
     this.achillesModeEnabled = this.matchOptions.achillesMode
     this.trajectoryAidIntensity = this.matchOptions.trajectoryAidIntensity
@@ -257,6 +259,7 @@ export class CourtScene extends Phaser.Scene {
       this.debugEnabled = !this.debugEnabled
       this.matchOptions.debugEnabled = this.debugEnabled
       this.setDebugVisibility(this.debugEnabled)
+      persistMatchOptions(this.matchOptions)
     }
 
     if (!input.pause) {
@@ -294,6 +297,7 @@ export class CourtScene extends Phaser.Scene {
     const adjustMix = (channel: keyof AudioMixState, delta: number): void => {
       this.matchOptions.audioMix[channel] = Phaser.Math.Clamp(this.matchOptions.audioMix[channel] + delta, 0, 1)
       this.audioSystem.setMix(this.matchOptions.audioMix)
+      persistMatchOptions(this.matchOptions)
     }
 
     if (action === 'resume') {
@@ -311,21 +315,32 @@ export class CourtScene extends Phaser.Scene {
       this.debugEnabled = !this.debugEnabled
       this.matchOptions.debugEnabled = this.debugEnabled
       this.setDebugVisibility(this.debugEnabled)
+      persistMatchOptions(this.matchOptions)
       return
     }
     if (action === 'toggle_coach') {
       this.matchOptions.coachHints = !this.matchOptions.coachHints
       this.coachingSystem.setEnabled(this.matchOptions.coachHints)
+      persistMatchOptions(this.matchOptions)
       return
     }
     if (action === 'toggle_precision') {
       this.matchOptions.precisionMode = !this.matchOptions.precisionMode
       this.precisionModeEnabled = this.matchOptions.precisionMode
+      persistMatchOptions(this.matchOptions)
+      return
+    }
+    if (action === 'cycle_asset_pack') {
+      this.matchOptions.assetPackMode = this.matchOptions.assetPackMode === 'legacy' ? 'cc0' : 'legacy'
+      this.ruleState = 'ASSET_PACK'
+      this.ruleDetail = `Asset pack: ${this.matchOptions.assetPackMode.toUpperCase()}`
+      persistMatchOptions(this.matchOptions)
       return
     }
     if (action === 'cycle_trajectory') {
       this.matchOptions.trajectoryAidIntensity = this.cycleTrajectoryAid(this.matchOptions.trajectoryAidIntensity)
       this.trajectoryAidIntensity = this.matchOptions.trajectoryAidIntensity
+      persistMatchOptions(this.matchOptions)
       return
     }
     if (action === 'mix_master_up') {
@@ -408,6 +423,7 @@ export class CourtScene extends Phaser.Scene {
       this.ruleDetail = enabled
         ? 'Achilles mode active: visual-only brace + crutch presentation'
         : 'Achilles mode disabled'
+      persistMatchOptions(this.matchOptions)
     }
   }
 

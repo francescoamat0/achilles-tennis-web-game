@@ -8,7 +8,7 @@ export class SettingsPanel {
 
   constructor(scene: Phaser.Scene, x: number, y: number, width = 420) {
     this.bg = scene.add
-      .rectangle(x, y, width, 170, 0x04152d, 0.88)
+      .rectangle(x, y, width, 188, 0x04152d, 0.88)
       .setOrigin(0.5, 0)
       .setStrokeStyle(1, 0x355a93, 0.95)
       .setScrollFactor(0)
@@ -30,6 +30,7 @@ export class SettingsPanel {
       `Coach hints: ${options.coachHints ? 'ON' : 'OFF'}`,
       `Trajectory aid: ${options.trajectoryAidIntensity.toUpperCase()}`,
       `Precision mode: ${options.precisionMode ? 'ON' : 'OFF'}`,
+      `Asset pack: ${options.assetPackMode.toUpperCase()}`,
       `Debug overlay: ${options.debugEnabled ? 'ON' : 'OFF'}`,
       `Mix M/S/A/Mu: ${this.formatMix(options)}`,
     ])
