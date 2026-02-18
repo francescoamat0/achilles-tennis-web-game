@@ -14,6 +14,7 @@ Workflow rules:
 - `IN PROGRESS`: implementation running
 - `REVIEW`: ready for user review
 - `DONE`: approved and committed
+- `DEFERRED`: intentionally postponed by product priority
 
 ## Milestone Board
 | Milestone | Status | Goal | Acceptance Criteria |
@@ -24,9 +25,9 @@ Workflow rules:
 | M3 | DONE | Fair human-like AI | AI follows reaction/commitment constraints and is tactically beatable |
 | M4 | DONE | Animation and visual uplift | Character and court presentation reaches polished illustration quality |
 | M5 | DONE | Audio uplift | Rich match soundscape with coherent SFX/ambience/music |
-| M6 | IN PROGRESS | UX + onboarding polish | Menu/HUD/prompts are clear, professional, and helpful |
-| M7 | PLANNED | Challenge drills | Three drills playable and integrated in loop |
-| M8 | PLANNED | Tuning + hardening | Stable performance, no critical regressions, tuned defaults frozen |
+| M6 | DONE | UX + onboarding polish | Menu/HUD/prompts are clear, professional, and helpful |
+| M7 | DEFERRED | Challenge drills | Three drills playable and integrated in loop |
+| M8 | IN PROGRESS | Tuning + hardening | Stable performance, no critical regressions, tuned defaults frozen |
 
 ## Commit Log
 | Milestone | Commit SHA | Commit Message | Date | Notes |
@@ -37,8 +38,8 @@ Workflow rules:
 | M3 | d264a7f | `feat(m3): make opponent AI fair with commitment and recovery windows` | 2026-02-16 | approved and committed |
 | M4 | 1a59c96 | `feat(m4): stabilize serve model and upgrade rally pace/depth` | 2026-02-17 | approved and committed |
 | M5 | 79fbabd | `feat(m5): add layered procedural match audio baseline` | 2026-02-17 | approved and committed |
-| M6 | _pending_ | _pending_ | _pending_ | |
-| M7 | _pending_ | _pending_ | _pending_ | |
+| M6 | 0daeb49 | `feat(m6): add in-match help HUD, pause menu return-to-menu, and deterministic unit-test foundation` | 2026-02-17 | milestone closed with subsequent UX/audio follow-up commits through `44d62a6` |
+| M7 | _deferred_ | _deferred_ | 2026-02-18 | deferred by product decision; revisit after M8 |
 | M8 | _pending_ | _pending_ | _pending_ | |
 
 ## CC0 Detour Log (Complete)

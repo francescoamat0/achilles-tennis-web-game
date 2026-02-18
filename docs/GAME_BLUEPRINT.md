@@ -130,6 +130,11 @@ Style requirements:
 | M7 | Challenge drills integration | Drills playable, replayable, and connected to quick-match loop |
 | M8 | Tuning, hardening, release candidate | Stable performance, no critical gameplay regressions, finalized tuning defaults |
 
+Execution sequencing note (February 18, 2026):
+- M7 is intentionally deferred.
+- M8 is brought forward to prioritize hardening and release readiness.
+- M7 can be resumed after M8.
+
 ## 11. Success Criteria for This Phase
 - Players can complete enjoyable full matches with meaningful tactical variance.
 - Control complexity scales from beginner to advanced without blocking baseline fun.
