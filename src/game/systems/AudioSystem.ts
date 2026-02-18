@@ -13,6 +13,8 @@ type AudioSystemOptions = {
   assetPackMode?: AssetPackMode
 }
 
+type CrowdPhase = 'in_point' | 'between_points'
+
 export class AudioSystem {
   private readonly scene: Phaser.Scene
   private readonly audioContext: AudioContext | null
@@ -38,6 +40,11 @@ export class AudioSystem {
   private sampleStemTargetMs = 0
   private sampleLoopSwapElapsedMs = 0
   private sampleLoopSwapTargetMs = 0
+  private readonly activeCrowdReactions = new Set<Phaser.Sound.BaseSound>()
+  private readonly crowdReactionFadeTweens = new Map<Phaser.Sound.BaseSound, Phaser.Tweens.Tween>()
+  private crowdPhase: CrowdPhase = 'between_points'
+  private crowdBedLevelCurrent = 1
+  private crowdBedLevelTarget = 1
 
   constructor(scene: Phaser.Scene, options?: AudioSystemOptions) {
     this.scene = scene
@@ -94,23 +101,44 @@ export class AudioSystem {
     this.resetSampleTargets()
   }
 
+  public setCrowdPhase(phase: CrowdPhase): void {
+    try {
+      if (this.crowdPhase === phase) {
+        return
+      }
+      this.crowdPhase = phase
+      if (phase === 'in_point') {
+        this.crowdBedLevelTarget = 0.08
+        this.fadeOutActiveCrowdReactions(2850)
+        return
+      }
+      this.crowdBedLevelTarget = 1
+    } catch {
+      // Audio state transitions must be fail-safe for gameplay.
+    }
+  }
+
   public getAssetPackMode(): AssetPackMode {
     return this.assetPackMode
   }
 
   public emit(event: AudioEvent, context?: AudioEventContext): void {
-    if (!this.enabled || !this.audioContext || !this.sfxNode || !this.ambienceNode) {
-      return
-    }
-
-    this.resumeIfNeeded()
-    if (this.assetPackMode === 'cc0') {
-      const handledBySample = this.playSampleEvent(event, context)
-      if (handledBySample) {
+    try {
+      if (!this.enabled || !this.audioContext || !this.sfxNode || !this.ambienceNode) {
         return
       }
+
+      this.resumeIfNeeded()
+      if (this.assetPackMode === 'cc0') {
+        const handledBySample = this.playSampleEvent(event, context)
+        if (handledBySample) {
+          return
+        }
+      }
+      this.playLegacyEvent(event, context)
+    } catch {
+      // Audio failures should never break gameplay flow.
     }
-    this.playLegacyEvent(event, context)
   }
 
   public setMix(mix: AudioMixState): void {
@@ -128,30 +156,35 @@ export class AudioSystem {
   }
 
   public update(deltaMs: number): void {
-    if (!this.enabled || !this.audioContext || !this.ambienceNode || !this.musicNode) {
-      return
-    }
-
-    if (this.audioContext.state !== 'running') {
-      return
-    }
-
-    if (!audioTuning.musicEnabled) {
-      this.stopSampleMusicLoop()
-      this.musicElapsedMs = 0
-    }
-
-    if (this.assetPackMode === 'cc0') {
-      const hasCrowdBed = this.ensureCrowdBedLoop()
-      const hasMusicLoop = audioTuning.musicEnabled ? this.ensureMusicLoop() : false
-      if (audioTuning.musicEnabled) {
-        this.updateSampleMusicVariation(deltaMs)
+    try {
+      if (!this.enabled || !this.audioContext || !this.ambienceNode || !this.musicNode) {
+        return
       }
-      this.updateLegacyAmbienceAndMusic(deltaMs, !hasCrowdBed, audioTuning.musicEnabled && !hasMusicLoop)
-      return
-    }
 
-    this.updateLegacyAmbienceAndMusic(deltaMs, true, audioTuning.musicEnabled)
+      if (this.audioContext.state !== 'running') {
+        return
+      }
+
+      if (!audioTuning.musicEnabled) {
+        this.stopSampleMusicLoop()
+        this.musicElapsedMs = 0
+      }
+
+      if (this.assetPackMode === 'cc0') {
+        const hasCrowdBed = this.ensureCrowdBedLoop()
+        this.updateCrowdBedLevel(deltaMs)
+        const hasMusicLoop = audioTuning.musicEnabled ? this.ensureMusicLoop() : false
+        if (audioTuning.musicEnabled) {
+          this.updateSampleMusicVariation(deltaMs)
+        }
+        this.updateLegacyAmbienceAndMusic(deltaMs, !hasCrowdBed, audioTuning.musicEnabled && !hasMusicLoop)
+        return
+      }
+
+      this.updateLegacyAmbienceAndMusic(deltaMs, true, audioTuning.musicEnabled)
+    } catch {
+      // Keep scene update alive if an audio object misbehaves.
+    }
   }
 
   public destroy(): void {
@@ -194,8 +227,11 @@ export class AudioSystem {
 
   private playSampleCrowdCue(kind: 'ooh' | 'applause' | 'cheer', intensity: number): boolean {
     const volume =
-      audioTuning.sampleCrowdReactionBaseVolume * Phaser.Math.Clamp(intensity, 0.2, 1) * this.channelMix('ambience')
-    return this.playSampleOneShot(audioSampleConfig.crowd[kind], volume, 0.02)
+      audioTuning.sampleCrowdReactionBaseVolume *
+      Phaser.Math.Clamp(intensity, 0.2, 1) *
+      this.channelMix('ambience') *
+      this.getCrowdActivityMultiplier()
+    return this.playManagedCrowdCue(audioSampleConfig.crowd[kind], volume, 0.02)
   }
 
   private playSampleOneShot(keys: readonly string[], volume: number, rateJitter: number): boolean {
@@ -304,9 +340,14 @@ export class AudioSystem {
   }
 
   private stopSampleLoops(): void {
+    this.stopAllCrowdReactions()
     if (this.crowdBedLoop) {
-      this.crowdBedLoop.stop()
-      this.crowdBedLoop.destroy()
+      try {
+        this.crowdBedLoop.stop()
+        this.crowdBedLoop.destroy()
+      } catch {
+        // Ignore disposal errors from stale sound instances.
+      }
       this.crowdBedLoop = null
     }
     this.stopSampleMusicLoop()
@@ -314,8 +355,12 @@ export class AudioSystem {
 
   private stopSampleMusicLoop(): void {
     if (this.musicLoop) {
-      this.musicLoop.stop()
-      this.musicLoop.destroy()
+      try {
+        this.musicLoop.stop()
+        this.musicLoop.destroy()
+      } catch {
+        // Ignore disposal errors from stale sound instances.
+      }
       this.musicLoop = null
     }
     this.currentMusicLoopKey = null
@@ -492,7 +537,8 @@ export class AudioSystem {
     }
 
     const jitter = Phaser.Math.FloatBetween(-audioTuning.ambienceVolumeJitter, audioTuning.ambienceVolumeJitter)
-    const murmurGain = Phaser.Math.Clamp(0.09 + jitter, 0.05, 0.15)
+    const murmurGain =
+      Phaser.Math.Clamp(0.09 + jitter, 0.05, 0.15) * Phaser.Math.Linear(0.2, 1, this.getCrowdActivityMultiplier())
     this.playNoiseBurst(this.ambienceNode, 720, murmurGain * 0.45, Phaser.Math.FloatBetween(760, 980), 0.8)
     this.playTone(
       this.ambienceNode,
@@ -558,7 +604,7 @@ export class AudioSystem {
       return
     }
 
-    const clampedIntensity = Phaser.Math.Clamp(intensity, 0.2, 1)
+    const clampedIntensity = Phaser.Math.Clamp(intensity, 0.2, 1) * this.getCrowdActivityMultiplier()
     this.playNoiseBurst(
       this.ambienceNode,
       Phaser.Math.Linear(260, 780, clampedIntensity),
@@ -595,7 +641,11 @@ export class AudioSystem {
   }
 
   private getCrowdBedLoopVolume(): number {
-    return Phaser.Math.Clamp(audioTuning.sampleCrowdBedBaseVolume * this.channelMix('ambience'), 0, 1)
+    return Phaser.Math.Clamp(
+      audioTuning.sampleCrowdBedBaseVolume * this.channelMix('ambience') * this.crowdBedLevelCurrent,
+      0,
+      1,
+    )
   }
 
   private getMusicLoopVolume(): number {
@@ -621,6 +671,149 @@ export class AudioSystem {
     }
     if (typeof candidate.volume === 'number') {
       candidate.volume = volume
+    }
+  }
+
+  private getCrowdActivityMultiplier(): number {
+    return this.crowdPhase === 'between_points' ? 1 : 0.08
+  }
+
+  private updateCrowdBedLevel(deltaMs: number): void {
+    const diff = this.crowdBedLevelTarget - this.crowdBedLevelCurrent
+    if (Math.abs(diff) < 0.002) {
+      this.crowdBedLevelCurrent = this.crowdBedLevelTarget
+    } else {
+      const step = Phaser.Math.Clamp((deltaMs / 1000) * 1.8, 0, 1)
+      this.crowdBedLevelCurrent = Phaser.Math.Linear(this.crowdBedLevelCurrent, this.crowdBedLevelTarget, step)
+    }
+
+    if (this.crowdBedLoop) {
+      this.setSampleLoopVolume(this.crowdBedLoop, this.getCrowdBedLoopVolume())
+    }
+  }
+
+  private playManagedCrowdCue(keys: readonly string[], volume: number, rateJitter: number): boolean {
+    const key = this.pickLoadedAudioKey(keys)
+    if (!key) {
+      return false
+    }
+
+    try {
+      const sound = this.scene.sound.add(key, {
+        volume: Phaser.Math.Clamp(volume, 0, 1),
+        rate: Phaser.Math.FloatBetween(1 - rateJitter, 1 + rateJitter),
+      })
+      const cleanup = (): void => {
+        this.releaseCrowdReaction(sound, false)
+      }
+      sound.once('complete', cleanup)
+      sound.once('destroy', cleanup)
+      this.activeCrowdReactions.add(sound)
+      sound.play()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private fadeOutActiveCrowdReactions(durationMs: number): void {
+    for (const sound of [...this.activeCrowdReactions]) {
+      try {
+        this.stopCrowdReactionFadeTween(sound)
+        const startVolume = this.getSoundVolume(sound)
+        const tween = this.scene.tweens.addCounter({
+          from: startVolume,
+          to: 0,
+          duration: durationMs,
+          ease: 'Cubic.Out',
+          onUpdate: (activeTween) => {
+            const tweenValue = activeTween.getValue()
+            if (typeof tweenValue === 'number') {
+              this.setSoundVolume(sound, tweenValue)
+            }
+          },
+          onComplete: () => {
+            this.stopCrowdReactionFadeTween(sound)
+            this.releaseCrowdReaction(sound, true)
+          },
+        })
+        this.crowdReactionFadeTweens.set(sound, tween)
+      } catch {
+        this.releaseCrowdReaction(sound, true)
+      }
+    }
+  }
+
+  private stopAllCrowdReactions(): void {
+    for (const sound of [...this.activeCrowdReactions]) {
+      this.releaseCrowdReaction(sound, true)
+    }
+  }
+
+  private releaseCrowdReaction(sound: Phaser.Sound.BaseSound, stopPlayback: boolean): void {
+    if (!this.activeCrowdReactions.has(sound)) {
+      return
+    }
+    this.stopCrowdReactionFadeTween(sound)
+    this.activeCrowdReactions.delete(sound)
+    const candidate = sound as unknown as {
+      stop: () => void
+      destroy: () => void
+    }
+    try {
+      if (stopPlayback) {
+        candidate.stop()
+      }
+      candidate.destroy()
+    } catch {
+      // Ignore disposal errors from already-disposed sound instances.
+    }
+  }
+
+  private stopCrowdReactionFadeTween(sound: Phaser.Sound.BaseSound): void {
+    const tween = this.crowdReactionFadeTweens.get(sound)
+    if (!tween) {
+      return
+    }
+    try {
+      tween.stop()
+      tween.remove()
+    } catch {
+      // Ignore invalid tween handles.
+    }
+    this.crowdReactionFadeTweens.delete(sound)
+  }
+
+  private getSoundVolume(sound: Phaser.Sound.BaseSound): number {
+    const candidate = sound as unknown as {
+      getVolume?: () => number
+      volume?: number
+    }
+    if (typeof candidate.getVolume === 'function') {
+      return Phaser.Math.Clamp(candidate.getVolume(), 0, 1)
+    }
+    if (typeof candidate.volume === 'number') {
+      return Phaser.Math.Clamp(candidate.volume, 0, 1)
+    }
+    return 1
+  }
+
+  private setSoundVolume(sound: Phaser.Sound.BaseSound, volume: number): void {
+    const safeVolume = Phaser.Math.Clamp(volume, 0, 1)
+    const candidate = sound as unknown as {
+      setVolume?: (value: number) => void
+      volume?: number
+    }
+    try {
+      if (typeof candidate.setVolume === 'function') {
+        candidate.setVolume(safeVolume)
+        return
+      }
+      if (typeof candidate.volume === 'number') {
+        candidate.volume = safeVolume
+      }
+    } catch {
+      this.releaseCrowdReaction(sound, true)
     }
   }
 

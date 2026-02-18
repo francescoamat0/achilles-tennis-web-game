@@ -161,6 +161,7 @@ export class CourtScene extends Phaser.Scene {
     this.pauseMenu = new PauseMenu(this)
     this.audioSystem = new AudioSystem(this, { assetPackMode: this.matchOptions.assetPackMode })
     this.audioSystem.setMix(this.matchOptions.audioMix)
+    this.audioSystem.setCrowdPhase('between_points')
     this.coachingSystem.setEnabled(this.matchOptions.coachHints)
     this.applyAchillesMode(this.achillesModeEnabled, true)
 
@@ -1596,6 +1597,9 @@ export class CourtScene extends Phaser.Scene {
       strike.sideSpin,
       strike.launchHeight,
     )
+    if (isServe) {
+      this.audioSystem.setCrowdPhase('in_point')
+    }
     if (side === 'opponent') {
       this.opponent.triggerHitPose()
     }
@@ -1731,6 +1735,7 @@ export class CourtScene extends Phaser.Scene {
   private concludePoint(winner: Side, state: string, detail: string): void {
     this.ruleState = state
     this.ruleDetail = detail
+    this.audioSystem.setCrowdPhase('between_points')
     if (state === 'OUT' || state === 'FAULT' || state === 'DOUBLE_FAULT') {
       this.audioSystem.emit('out_call', {
         actor: this.rallyLastHitter,
@@ -1755,6 +1760,7 @@ export class CourtScene extends Phaser.Scene {
     this.aiTargetRefreshRemainingMs = 0
     this.aiCommitLockRemainingMs = 0
     this.aiRecoveryRemainingMs = 0
+    this.audioSystem.setCrowdPhase('between_points')
     this.audioSystem.emit('point_win', {
       winner: side,
       intensity: scoringEvent.setWinner ? 1 : scoringEvent.gameWinner ? 0.8 : 0.6,
@@ -1814,6 +1820,7 @@ export class CourtScene extends Phaser.Scene {
     this.syncBallToServer()
     this.ruleState = ruleState
     this.ruleDetail = ruleDetail
+    this.audioSystem.setCrowdPhase('between_points')
 
     this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
     this.aiTargetRefreshRemainingMs = 0
