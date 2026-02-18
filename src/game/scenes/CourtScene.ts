@@ -316,7 +316,10 @@ export class CourtScene extends Phaser.Scene {
     }
     this.audioSystem.emit('ui_confirm')
     this.applyPauseAction(action)
-    if (action !== 'restart') {
+    if (action === 'menu' || action === 'restart') {
+      return
+    }
+    if (this.pauseMenu.isOpen()) {
       this.pauseMenu.refresh(this.matchOptions)
     }
   }
@@ -336,8 +339,17 @@ export class CourtScene extends Phaser.Scene {
       return
     }
     if (action === 'menu') {
+      this.isPaused = false
+      this.pauseMenu.close()
+      this.physics.world.resume()
       persistMatchOptions(this.matchOptions)
-      this.scene.start('MenuScene', { options: cloneMatchOptions(this.matchOptions) })
+      const nextOptions = cloneMatchOptions(this.matchOptions)
+      this.input.keyboard?.resetKeys()
+      this.time.delayedCall(0, () => {
+        if (this.scene.isActive('CourtScene')) {
+          this.scene.start('MenuScene', { options: nextOptions })
+        }
+      })
       return
     }
     if (action === 'restart') {
@@ -1045,7 +1057,7 @@ export class CourtScene extends Phaser.Scene {
 
   private createDebugOverlay(): void {
     const panelWidth = 470
-    const panelHeight = 162
+    const panelHeight = 178
     const panelX = worldBounds.width - panelWidth - 16
     const panelY = 14
     this.debugPanel = this.add.rectangle(panelX, panelY, panelWidth, panelHeight, 0x0f1b18, 0.76)
@@ -1368,6 +1380,7 @@ export class CourtScene extends Phaser.Scene {
   private updateDebugText(): void {
     const ballPosition = this.ball.getPosition()
     const ballVelocity = this.ball.getVelocity()
+    const aiDifficultyProfile = aiDifficultyTuning[this.aiDifficulty]
     this.debugText.setText([
       `FPS: ${Math.round(this.game.loop.actualFps)}`,
       `Phase: ${this.matchPhase} server=${this.serverSide}(${this.getServeAttemptLabel()}) expected=${this.expectedHitter}`,
@@ -1381,6 +1394,7 @@ export class CourtScene extends Phaser.Scene {
       `Mode: ${this.achillesModeEnabled ? 'ACHILLES' : 'NORMAL'} (toggle ${achillesModeTuning.toggleKeyLabel})`,
       `Assist: aid=${this.trajectoryAidIntensity} precision=${this.precisionModeEnabled ? 'on' : 'off'} pause=${this.isPaused ? 'on' : 'off'}`,
       `AI: ${this.aiState} (${this.aiDifficulty}/${this.aiTacticsSystem.getCurrentProfile()}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
+      `AITier: ${aiDifficultyProfile.label} pressure=${aiDifficultyProfile.pressureResilience} move=${aiDifficultyProfile.moveSpeed} err=±${aiDifficultyProfile.errorDeg}°`,
     ])
   }
 
@@ -1987,8 +2001,12 @@ export class CourtScene extends Phaser.Scene {
     const actor = side === 'player' ? this.player : this.opponent
     const ballPosition = this.ball.getPosition()
     const distance = Phaser.Math.Distance.Between(actor.x, actor.y, ballPosition.x, ballPosition.y)
+    const strikeDistance =
+      side === 'opponent'
+        ? matchTuning.strikeDistance * aiDifficultyTuning[this.aiDifficulty].strikeReachMultiplier
+        : matchTuning.strikeDistance
 
-    if (distance > matchTuning.strikeDistance) {
+    if (distance > strikeDistance) {
       return false
     }
 

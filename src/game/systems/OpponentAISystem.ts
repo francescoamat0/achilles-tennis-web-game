@@ -231,6 +231,21 @@ export class OpponentAISystem {
       0.12,
       0.7,
     )
+    const mistimeChance = Phaser.Math.Clamp(
+      profile.missChance *
+        (0.18 + offBalanceRatio * 0.52 + shotDecision.incomingPressure * 0.34),
+      0,
+      0.3,
+    )
+    if (Math.random() < mistimeChance) {
+      return {
+        state: nextState,
+        moveTarget: nextState.aiPrepareTarget.clone(),
+        moveSpeed,
+        strike: null,
+        aiMiss: true,
+      }
+    }
 
     return {
       state: nextState,

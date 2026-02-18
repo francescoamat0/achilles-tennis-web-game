@@ -170,7 +170,7 @@ export class MenuScene extends Phaser.Scene {
   private refreshTexts(): void {
     const lines: Record<MenuField, string> = {
       start: 'Start Quick Match',
-      difficulty: `Difficulty: ${this.options.difficulty.toUpperCase()}`,
+      difficulty: `Difficulty: ${this.formatDifficultyLabel(this.options.difficulty)}`,
       mode: `Mode: ${this.options.achillesMode ? "BROKEN ACHILLES'" : 'NORMAL'}`,
       coach: `Coach hints: ${this.options.coachHints ? 'ON' : 'OFF'}`,
       trajectory: `Trajectory aid: ${this.options.trajectoryAidIntensity.toUpperCase()}`,
@@ -199,6 +199,10 @@ export class MenuScene extends Phaser.Scene {
     const index = values.indexOf(current)
     const next = (index + direction + values.length) % values.length
     return values[next]
+  }
+
+  private formatDifficultyLabel(difficulty: AIDifficulty): string {
+    return difficulty[0].toUpperCase() + difficulty.slice(1)
   }
 
   private createControlsHelpPanel(x: number, y: number, width: number): void {

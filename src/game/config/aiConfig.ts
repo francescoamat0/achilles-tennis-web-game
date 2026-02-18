@@ -1,6 +1,7 @@
 export type AIDifficulty = 'easy' | 'medium' | 'hard'
 export type AIState = 'reposition' | 'prepare' | 'hit'
 export type AITacticalProfile = 'baseline_grinder' | 'first_strike' | 'defensive_retriever'
+export type AIPressureResilience = 'low' | 'medium' | 'high'
 
 export const aiTuning = {
   defaultDifficulty: 'medium' as AIDifficulty,
@@ -44,25 +45,58 @@ export const aiTuning = {
 
 export const aiDifficultyTuning: Record<
   AIDifficulty,
-  { reactionDelayMs: number; moveSpeed: number; errorDeg: number; missChance: number }
+  {
+    reactionDelayMs: number
+    moveSpeed: number
+    errorDeg: number
+    missChance: number
+    strikeReachMultiplier: number
+    shotPowerMultiplier: number
+    shotAngleSpreadMultiplier: number
+    shotErrorMultiplier: number
+    label: string
+    summary: string
+    pressureResilience: AIPressureResilience
+  }
 > = {
   easy: {
     reactionDelayMs: 420,
-    moveSpeed: 270,
-    errorDeg: 14,
-    missChance: 0.2,
+    moveSpeed: 248,
+    errorDeg: 20,
+    missChance: 0.24,
+    strikeReachMultiplier: 0.84,
+    shotPowerMultiplier: 0.9,
+    shotAngleSpreadMultiplier: 0.72,
+    shotErrorMultiplier: 1.3,
+    label: 'Arcade Intro',
+    summary: 'Slow footwork and safer, lower-power ball striking.',
+    pressureResilience: 'low',
   },
   medium: {
     reactionDelayMs: 290,
     moveSpeed: 355,
     errorDeg: 7,
     missChance: 0.1,
+    strikeReachMultiplier: 1,
+    shotPowerMultiplier: 1,
+    shotAngleSpreadMultiplier: 1,
+    shotErrorMultiplier: 1,
+    label: 'Balanced Rally',
+    summary: 'Balanced reactions and pressure handling.',
+    pressureResilience: 'medium',
   },
   hard: {
-    reactionDelayMs: 180,
-    moveSpeed: 430,
+    reactionDelayMs: 165,
+    moveSpeed: 452,
     errorDeg: 3,
-    missChance: 0.04,
+    missChance: 0.03,
+    strikeReachMultiplier: 1.08,
+    shotPowerMultiplier: 1.08,
+    shotAngleSpreadMultiplier: 1.22,
+    shotErrorMultiplier: 0.78,
+    label: 'Tour Pace',
+    summary: 'Fast coverage with aggressive, cleaner shot-making.',
+    pressureResilience: 'high',
   },
 }
 

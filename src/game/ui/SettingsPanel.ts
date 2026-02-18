@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { aiDifficultyTuning } from '../config/aiConfig'
 import type { MatchOptions } from '../types/MatchOptions'
 
 export class SettingsPanel {
@@ -8,7 +9,7 @@ export class SettingsPanel {
 
   constructor(scene: Phaser.Scene, x: number, y: number, width = 420) {
     this.bg = scene.add
-      .rectangle(x, y, width, 188, 0x04152d, 0.88)
+      .rectangle(x, y, width, 224, 0x04152d, 0.88)
       .setOrigin(0.5, 0)
       .setStrokeStyle(1, 0x355a93, 0.95)
       .setScrollFactor(0)
@@ -24,8 +25,11 @@ export class SettingsPanel {
   }
 
   public setState(options: MatchOptions): void {
+    const difficultyProfile = aiDifficultyTuning[options.difficulty]
     this.text.setText([
       `Difficulty: ${options.difficulty.toUpperCase()}`,
+      `AI profile: ${difficultyProfile.label} (${difficultyProfile.pressureResilience} pressure resilience)`,
+      `AI detail: react ${difficultyProfile.reactionDelayMs}ms | move ${difficultyProfile.moveSpeed} | error ±${difficultyProfile.errorDeg}°`,
       `Mode: ${options.achillesMode ? "BROKEN ACHILLES'" : 'NORMAL'}`,
       `Coach hints: ${options.coachHints ? 'ON' : 'OFF'}`,
       `Trajectory aid: ${options.trajectoryAidIntensity.toUpperCase()}`,

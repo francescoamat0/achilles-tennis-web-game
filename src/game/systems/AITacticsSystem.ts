@@ -109,6 +109,7 @@ export class AITacticsSystem {
 
   public pickShotDecision(input: AIShotInput): AIDecision {
     const profile = aiTacticalProfileTuning[this.activeProfile]
+    const difficultyProfile = aiDifficultyTuning[input.difficulty]
     const pressure = this.getPressureContext(input.score)
     const incomingPressure = this.getIncomingPressure(input)
     const counterWindow = this.getCounterWindow(input, incomingPressure)
@@ -116,7 +117,10 @@ export class AITacticsSystem {
     const directionSign = playerNearLeft ? 1 : -1
     const centerX = worldBounds.width / 2
     const halfSingles = courtDimensions.singlesWidth / 2
-    const lateralSpread = Phaser.Math.Linear(56, 142, counterWindow) * Phaser.Math.Linear(1.02, 0.76, incomingPressure)
+    const lateralSpread =
+      Phaser.Math.Linear(56, 142, counterWindow) *
+      Phaser.Math.Linear(1.02, 0.76, incomingPressure) *
+      difficultyProfile.shotAngleSpreadMultiplier
     const dominantDirectionChance = Phaser.Math.Clamp(0.64 + counterWindow * 0.2, 0.52, 0.9)
     const chosenSign = Math.random() < dominantDirectionChance ? directionSign : -directionSign
     let targetX = Phaser.Math.Clamp(
@@ -172,18 +176,28 @@ export class AITacticsSystem {
     const counterPowerMul = Phaser.Math.Linear(1, 1 + aiTuning.counterPowerBoostMax, counterWindow)
     const dropShotPowerMul = isDropShot ? 0.76 : 1
     const powerMultiplier = Phaser.Math.Clamp(
-      profile.paceBias * paceNoise * riskScale * pressurePowerMul * counterPowerMul * dropShotPowerMul,
-      0.98,
-      1.22,
+      profile.paceBias *
+        paceNoise *
+        riskScale *
+        pressurePowerMul *
+        counterPowerMul *
+        dropShotPowerMul *
+        difficultyProfile.shotPowerMultiplier,
+      0.84,
+      1.28,
     )
     const baseErrorMultiplier = Phaser.Math.Clamp(1.12 - profile.shotRisk * riskScale, 0.56, 1.24)
     const pressureErrorMul = Phaser.Math.Linear(1, 1 + aiTuning.pressureErrorBoostMax, incomingPressure)
     const counterErrorMul = Phaser.Math.Linear(1, 1 - aiTuning.counterErrorReliefMax, counterWindow)
     const dropShotErrorMul = isDropShot ? 1.08 : 1
     const errorMultiplier = Phaser.Math.Clamp(
-      baseErrorMultiplier * pressureErrorMul * counterErrorMul * dropShotErrorMul,
+      baseErrorMultiplier *
+        pressureErrorMul *
+        counterErrorMul *
+        dropShotErrorMul *
+        difficultyProfile.shotErrorMultiplier,
       0.5,
-      1.65,
+      2.05,
     )
 
     return {

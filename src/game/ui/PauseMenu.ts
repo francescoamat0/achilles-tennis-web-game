@@ -56,9 +56,9 @@ export class PauseMenu {
     const centerX = worldBounds.width / 2
     const centerY = worldBounds.height / 2
     const panelW = 660
-    const panelH = 448
-    const settingsY = centerY - 144
-    const controlsY = centerY + 48
+    const panelH = 560
+    const settingsY = centerY - 158
+    const controlsY = centerY + 82
 
     this.panel = scene.add
       .rectangle(centerX, centerY, panelW, panelH, 0x020f24, 0.94)
@@ -79,7 +79,7 @@ export class PauseMenu {
       : null
 
     this.title = scene.add
-      .text(centerX, centerY - 205, 'PAUSED', {
+      .text(centerX, centerY - 234, 'PAUSED', {
         fontFamily: 'monospace',
         fontSize: '34px',
         color: '#f4fbff',
@@ -87,7 +87,7 @@ export class PauseMenu {
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
     const subtitle = scene.add
-      .text(centerX, centerY - 170, 'Adjust settings or resume match', {
+      .text(centerX, centerY - 188, 'Use commands below to adjust settings or resume', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#a9c3ea',
@@ -96,7 +96,7 @@ export class PauseMenu {
       .setScrollFactor(0)
 
     this.controlsBg = scene.add
-      .rectangle(centerX, controlsY, 600, 178, 0x03142d, 0.72)
+      .rectangle(centerX, controlsY, 600, 170, 0x03142d, 0.72)
       .setOrigin(0.5, 0)
       .setStrokeStyle(1, 0x355a93, 0.9)
       .setScrollFactor(0)
