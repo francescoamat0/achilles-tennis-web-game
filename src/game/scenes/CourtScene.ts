@@ -92,6 +92,7 @@ export class CourtScene extends Phaser.Scene {
   private ruleDetail = ''
   private lastTimingQuality: TimingQuality = 'perfect'
   private lastShotType: ShotType = 'flat'
+  private lastShotQuality = 0
 
   private aiState: AIState = 'reposition'
   private aiDifficulty: AIDifficulty = aiTuning.defaultDifficulty
@@ -110,6 +111,7 @@ export class CourtScene extends Phaser.Scene {
   private wasSafetyModifierActive = false
   private modifierPromptRemainingMs = 0
   private readonly modifierPromptDurationMs = 1900
+  private pendingSceneTransition: 'menu' | null = null
   private achillesModeEnabled: boolean = achillesModeTuning.defaultEnabled
   private cc0TrailSampleRemainingMs = 0
 
@@ -133,6 +135,7 @@ export class CourtScene extends Phaser.Scene {
     this.wasPaceModifierActive = false
     this.wasSafetyModifierActive = false
     this.modifierPromptRemainingMs = 0
+    this.pendingSceneTransition = null
     this.cc0TrailSampleRemainingMs = 0
     this.showOnboardingHud = false
   }
@@ -191,6 +194,9 @@ export class CourtScene extends Phaser.Scene {
     this.inputMapping.update(delta, new Phaser.Math.Vector2(this.player.x, this.player.y), shotPowerTuning.holdMaxMs)
     const input = this.inputMapping.getFrameInput()
     this.handleGlobalInput(input)
+    if (this.processPendingSceneTransition()) {
+      return
+    }
 
     if (this.isPaused) {
       this.aimGuide.clear()
@@ -343,13 +349,8 @@ export class CourtScene extends Phaser.Scene {
       this.pauseMenu.close()
       this.physics.world.resume()
       persistMatchOptions(this.matchOptions)
-      const nextOptions = cloneMatchOptions(this.matchOptions)
       this.input.keyboard?.resetKeys()
-      this.time.delayedCall(0, () => {
-        if (this.scene.isActive('CourtScene')) {
-          this.scene.start('MenuScene', { options: nextOptions })
-        }
-      })
+      this.pendingSceneTransition = 'menu'
       return
     }
     if (action === 'restart') {
@@ -430,6 +431,21 @@ export class CourtScene extends Phaser.Scene {
     if (this.debugText) {
       this.debugText.setVisible(enabled)
     }
+  }
+
+  private processPendingSceneTransition(): boolean {
+    if (!this.pendingSceneTransition) {
+      return false
+    }
+
+    const transition = this.pendingSceneTransition
+    this.pendingSceneTransition = null
+    if (transition === 'menu') {
+      this.scene.start('MenuScene', { options: cloneMatchOptions(this.matchOptions) })
+      return true
+    }
+
+    return false
   }
 
   private updateCoachPrompt(): void {
@@ -1386,6 +1402,7 @@ export class CourtScene extends Phaser.Scene {
       `Phase: ${this.matchPhase} server=${this.serverSide}(${this.getServeAttemptLabel()}) expected=${this.expectedHitter}`,
       `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)}) Aim=${this.player.getAimAngleDegrees().toFixed(1)} deg`,
       `Hit: ${this.getHitStateText()} shot=${this.lastShotType} shotPower=${this.player.getLastHitPowerMultiplier().toFixed(2)} base=${this.player.getShotPowerMultiplier().toFixed(2)} charge=${Math.round(this.player.getChargeRatio() * 100)}% timing=${this.lastTimingQuality}`,
+      `ShotEval: quality=${Math.round(this.lastShotQuality * 100)}%`,
       `ShotShape: liftBias=${this.playerSpinBias.toFixed(2)} pace=${this.paceModifierActive ? 'on' : 'off'} safety=${this.safetyModifierActive ? 'on' : 'off'}`,
       `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
       `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)}) bounces=${this.ball.getBounceCount()} topSpin=${this.ball.getTopSpin().toFixed(2)}`,
@@ -1644,6 +1661,7 @@ export class CourtScene extends Phaser.Scene {
     this.expectedHitter = this.otherSide(side)
     this.lastShotType = shotType
     this.lastTimingQuality = timing.quality
+    this.lastShotQuality = strike.shotQuality
     this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
 
     this.setRallyMovementBounds()

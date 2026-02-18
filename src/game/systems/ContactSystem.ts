@@ -60,6 +60,7 @@ export type StrikeComputationResult = {
   dragMultiplier: number
   topSpin: number
   sideSpin: number
+  shotQuality: number
 }
 
 export class ContactSystem {
@@ -296,6 +297,23 @@ export class ContactSystem {
       paceActive,
       safetyActive,
     })
+    const shotQuality = this.estimateShotQuality({
+      side: input.side,
+      shotType: input.shotType,
+      isServe: input.isServe,
+      serveAttempt: input.serveAttempt,
+      timing: input.timing,
+      launchDirection,
+      launchY,
+      launchHeight,
+      speedMultiplier: stabilized.speedMultiplier,
+      verticalMultiplier: stabilized.verticalMultiplier,
+      topSpin: stabilized.topSpin,
+      sideSpin,
+      runPenalty,
+      stretchPenalty,
+      activatedPressure,
+    })
 
     return {
       launchX,
@@ -308,7 +326,103 @@ export class ContactSystem {
       dragMultiplier: shotProfile.dragMultiplier,
       topSpin: stabilized.topSpin,
       sideSpin,
+      shotQuality,
     }
+  }
+
+  private estimateShotQuality(input: {
+    side: Side
+    shotType: ShotType
+    isServe: boolean
+    serveAttempt: 1 | 2
+    timing: TimingEvaluation
+    launchDirection: Phaser.Math.Vector2
+    launchY: number
+    launchHeight: number
+    speedMultiplier: number
+    verticalMultiplier: number
+    topSpin: number
+    sideSpin: number
+    runPenalty: number
+    stretchPenalty: number
+    activatedPressure: number
+  }): number {
+    const netY = worldBounds.height / 2
+    const bounceSimulation = this.simulateFirstBounce({
+      launchY: input.launchY,
+      launchHeight: input.launchHeight,
+      launchDirectionY: input.launchDirection.y,
+      speedMultiplier: input.speedMultiplier,
+      verticalMultiplier: input.verticalMultiplier,
+      topSpin: input.topSpin,
+    })
+
+    let depthQuality = 0.42
+    if (bounceSimulation) {
+      if (input.isServe) {
+        const minForwardDistance = input.serveAttempt === 1 ? 300 : 292
+        const maxForwardDistance = input.serveAttempt === 1 ? 396 : 384
+        const forwardDistance = Math.abs(bounceSimulation.bounceY - input.launchY)
+        const targetForwardDistance = (minForwardDistance + maxForwardDistance) / 2
+        const tolerance = (maxForwardDistance - minForwardDistance) * 0.5 + 48
+        depthQuality = Phaser.Math.Clamp(
+          1 - Math.abs(forwardDistance - targetForwardDistance) / tolerance,
+          0,
+          1,
+        )
+      } else {
+        const depthFromNet = Math.abs(bounceSimulation.bounceY - netY)
+        const targetDepth = input.shotType === 'slice' ? 184 : 228
+        const tolerance = input.shotType === 'slice' ? 72 : 86
+        depthQuality = Phaser.Math.Clamp(1 - Math.abs(depthFromNet - targetDepth) / tolerance, 0, 1)
+        const sameSideBounce =
+          input.side === 'player'
+            ? bounceSimulation.bounceY >= netY - 2
+            : bounceSimulation.bounceY <= netY + 2
+        if (sameSideBounce) {
+          depthQuality *= 0.1
+        }
+      }
+
+      const netHeight = bounceSimulation.netHeight ?? 0
+      const minNetHeight = input.isServe
+        ? input.serveAttempt === 1
+          ? 44
+          : 48
+        : input.shotType === 'slice'
+          ? 36
+          : 34
+      if (netHeight < minNetHeight) {
+        const netPenalty = Phaser.Math.Clamp((minNetHeight - netHeight) / 60, 0, 0.6)
+        depthQuality *= 1 - netPenalty
+      }
+    }
+
+    const paceQuality = Phaser.Math.Clamp((input.speedMultiplier - 0.8) / 1.1, 0, 1)
+    const angleQuality = Phaser.Math.Clamp(Math.abs(input.launchDirection.x) / 0.62, 0, 1)
+    const spinMagnitude = Math.sqrt(input.topSpin * input.topSpin + input.sideSpin * input.sideSpin * 0.7)
+    const targetSpinMagnitude = input.shotType === 'flat' ? 0.2 : input.shotType === 'topspin' ? 0.9 : 0.72
+    let spinQuality = Phaser.Math.Clamp(1 - Math.abs(spinMagnitude - targetSpinMagnitude) / 1.1, 0, 1)
+    if (input.shotType === 'slice' && input.topSpin > 0.26 && Math.abs(input.sideSpin) < 0.35) {
+      spinQuality *= 0.65
+    }
+
+    const timingQuality = input.timing.quality === 'perfect'
+      ? 1
+      : Phaser.Math.Clamp(0.9 - input.timing.severity * 0.75, 0.2, 0.92)
+    const contextPenalty = input.runPenalty * 1.4 + input.stretchPenalty * 1.5 + input.activatedPressure * 0.45
+    const contextQuality = Phaser.Math.Clamp(1 - contextPenalty, 0, 1)
+
+    return Phaser.Math.Clamp(
+      paceQuality * 0.3 +
+        depthQuality * 0.25 +
+        angleQuality * 0.18 +
+        spinQuality * 0.12 +
+        timingQuality * 0.1 +
+        contextQuality * 0.05,
+      0,
+      1,
+    )
   }
 
   private stabilizeTrajectory(input: {
