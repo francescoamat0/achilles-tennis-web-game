@@ -1142,7 +1142,7 @@ export class CourtScene extends Phaser.Scene {
       .setScrollFactor(0)
 
     this.scorePlayerNameText = this.add
-      .text(panelX + 24, firstRowY + 7, 'PLAYER', {
+      .text(panelX + 24, firstRowY + 7, 'YOU', {
         fontFamily: 'monospace',
         fontSize: '13px',
         color: courtPalette.scoreNameText,
