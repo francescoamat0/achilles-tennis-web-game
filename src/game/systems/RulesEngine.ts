@@ -2,19 +2,18 @@ import Phaser from 'phaser'
 import { courtDimensions, worldBounds } from '../config/gameConfig'
 import { matchTuning } from '../config/matchConfig'
 import type { Side } from './ScoringSystem'
-
-export type ServiceBox = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right'
+import {
+  resolveBounceRule,
+  type BounceRuleOutcome,
+  type ServiceBox,
+} from './BounceRules'
 
 export type NetRuleOutcome =
   | { type: 'none' }
   | { type: 'serve_fault'; reason: string }
   | { type: 'point_end'; winner: Side; state: 'NET_TOUCH'; detail: string }
 
-export type BounceRuleOutcome =
-  | { type: 'serve_fault'; reason: string }
-  | { type: 'serve_in'; detail: string }
-  | { type: 'legal_bounce'; detail: string }
-  | { type: 'point_end'; winner: Side; state: 'OUT' | 'FAULT' | 'DOUBLE_BOUNCE'; detail: string }
+export type { ServiceBox, BounceRuleOutcome } from './BounceRules'
 
 export class RulesEngine {
   public getServeBounds(side: Side, isDeuceCourt: boolean): Phaser.Geom.Rectangle {
@@ -166,49 +165,11 @@ export class RulesEngine {
     expectedServeBox: ServiceBox
     rallyLastHitter: Side
   }): BounceRuleOutcome {
-    if (input.currentShotIsServe && input.currentShotBounceCount === 1) {
-      if (!this.isInsideSinglesCourt(input.bouncePoint)) {
-        return { type: 'serve_fault', reason: 'Serve landed outside singles court' }
-      }
-
-      if (!this.isInsideServiceBox(input.bouncePoint, input.expectedServeBox)) {
-        return { type: 'serve_fault', reason: 'Serve missed target service box' }
-      }
-
-      return {
-        type: 'serve_in',
-        detail: 'Serve landed in correct service box',
-      }
-    }
-
-    if (!this.isInsideSinglesCourt(input.bouncePoint)) {
-      return {
-        type: 'point_end',
-        winner: this.otherSide(input.rallyLastHitter),
-        state: 'OUT',
-        detail: `Bounce out at (${input.bouncePoint.x.toFixed(0)}, ${input.bouncePoint.y.toFixed(0)})`,
-      }
-    }
-
-    if (input.currentShotBounceCount === 1) {
-      if (this.isPointOnSide(input.bouncePoint, input.rallyLastHitter)) {
-        return {
-          type: 'point_end',
-          winner: this.otherSide(input.rallyLastHitter),
-          state: 'FAULT',
-          detail: 'First bounce on hitter side',
-        }
-      }
-
-      return { type: 'legal_bounce', detail: 'Valid first bounce, return expected' }
-    }
-
-    return {
-      type: 'point_end',
-      winner: input.rallyLastHitter,
-      state: 'DOUBLE_BOUNCE',
-      detail: 'Rally ended on second bounce',
-    }
+    return resolveBounceRule(input, {
+      isInsideSinglesCourt: (point) => this.isInsideSinglesCourt(point as Phaser.Math.Vector2),
+      isInsideServiceBox: (point, box) => this.isInsideServiceBox(point as Phaser.Math.Vector2, box),
+      isPointOnSide: (point, side) => this.isPointOnSide(point as Phaser.Math.Vector2, side),
+    })
   }
 
   private otherSide(side: Side): Side {
