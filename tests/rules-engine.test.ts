@@ -31,6 +31,54 @@ const geometry = {
 }
 
 describe('RulesEngine', () => {
+  test('flags serve fault when first bounce lands outside singles court', () => {
+    const outcome = resolveBounceRule({
+      currentShotIsServe: true,
+      currentShotBounceCount: 1,
+      bouncePoint: point(130, -36),
+      expectedServeBox: 'top_left',
+      rallyLastHitter: 'player',
+    }, geometry)
+
+    expect(outcome.type).toBe('serve_fault')
+    if (outcome.type !== 'serve_fault') {
+      throw new Error('Expected serve_fault')
+    }
+    expect(outcome.reason).toBe('Serve landed outside singles court')
+  })
+
+  test('flags serve fault when first bounce misses expected service box', () => {
+    const outcome = resolveBounceRule({
+      currentShotIsServe: true,
+      currentShotBounceCount: 1,
+      bouncePoint: point(42, 30),
+      expectedServeBox: 'top_left',
+      rallyLastHitter: 'player',
+    }, geometry)
+
+    expect(outcome.type).toBe('serve_fault')
+    if (outcome.type !== 'serve_fault') {
+      throw new Error('Expected serve_fault')
+    }
+    expect(outcome.reason).toBe('Serve missed target service box')
+  })
+
+  test('accepts serve when first bounce lands in expected service box', () => {
+    const outcome = resolveBounceRule({
+      currentShotIsServe: true,
+      currentShotBounceCount: 1,
+      bouncePoint: point(-42, -38),
+      expectedServeBox: 'top_left',
+      rallyLastHitter: 'player',
+    }, geometry)
+
+    expect(outcome.type).toBe('serve_in')
+    if (outcome.type !== 'serve_in') {
+      throw new Error('Expected serve_in')
+    }
+    expect(outcome.detail).toBe('Serve landed in correct service box')
+  })
+
   test('awards second-bounce rallies to the last hitter even if second bounce is out', () => {
     const outcome = resolveBounceRule({
       currentShotIsServe: false,
@@ -46,6 +94,39 @@ describe('RulesEngine', () => {
     }
     expect(outcome.state).toBe('DOUBLE_BOUNCE')
     expect(outcome.winner).toBe('opponent')
+  })
+
+  test('awards FAULT when first rally bounce lands on hitter side', () => {
+    const outcome = resolveBounceRule({
+      currentShotIsServe: false,
+      currentShotBounceCount: 1,
+      bouncePoint: point(22, 26),
+      expectedServeBox: 'top_left',
+      rallyLastHitter: 'player',
+    }, geometry)
+
+    expect(outcome.type).toBe('point_end')
+    if (outcome.type !== 'point_end') {
+      throw new Error('Expected point_end')
+    }
+    expect(outcome.state).toBe('FAULT')
+    expect(outcome.winner).toBe('opponent')
+  })
+
+  test('returns legal_bounce when first rally bounce lands on returner side in singles', () => {
+    const outcome = resolveBounceRule({
+      currentShotIsServe: false,
+      currentShotBounceCount: 1,
+      bouncePoint: point(16, -30),
+      expectedServeBox: 'top_left',
+      rallyLastHitter: 'player',
+    }, geometry)
+
+    expect(outcome.type).toBe('legal_bounce')
+    if (outcome.type !== 'legal_bounce') {
+      throw new Error('Expected legal_bounce')
+    }
+    expect(outcome.detail).toBe('Valid first bounce, return expected')
   })
 
   test('keeps first-bounce out calls as out errors by the last hitter', () => {
