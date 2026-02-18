@@ -93,6 +93,12 @@ export class CourtScene extends Phaser.Scene {
   private lastTimingQuality: TimingQuality = 'perfect'
   private lastShotType: ShotType = 'flat'
   private lastShotQuality = 0
+  private lastIncomingPressure = 0
+  private lastAppliedJitterDeg = 0
+  private lastPowerPenalty = 0
+  private lastForcedDefensiveReply = false
+  private lastPlayerShotQuality = 0
+  private lastOpponentShotQuality = 0
 
   private aiState: AIState = 'reposition'
   private aiDifficulty: AIDifficulty = aiTuning.defaultDifficulty
@@ -138,6 +144,13 @@ export class CourtScene extends Phaser.Scene {
     this.pendingSceneTransition = null
     this.cc0TrailSampleRemainingMs = 0
     this.showOnboardingHud = false
+    this.lastShotQuality = 0
+    this.lastIncomingPressure = 0
+    this.lastAppliedJitterDeg = 0
+    this.lastPowerPenalty = 0
+    this.lastForcedDefensiveReply = false
+    this.lastPlayerShotQuality = 0
+    this.lastOpponentShotQuality = 0
   }
 
   public create(): void {
@@ -1072,10 +1085,10 @@ export class CourtScene extends Phaser.Scene {
   }
 
   private createDebugOverlay(): void {
-    const panelWidth = 470
-    const panelHeight = 178
-    const panelX = worldBounds.width - panelWidth - 16
-    const panelY = 14
+    const panelWidth = 356
+    const panelHeight = 332
+    const panelX = worldBounds.width - panelWidth - 10
+    const panelY = 10
     this.debugPanel = this.add.rectangle(panelX, panelY, panelWidth, panelHeight, 0x0f1b18, 0.76)
     this.debugPanel.setOrigin(0, 0)
     this.debugPanel.setStrokeStyle(2, 0x2a4e45, 1)
@@ -1084,8 +1097,9 @@ export class CourtScene extends Phaser.Scene {
     this.debugText = this.add
       .text(panelX + 8, panelY + 8, '', {
         fontFamily: 'monospace',
-        fontSize: '12px',
+        fontSize: '10px',
         color: courtPalette.debugText,
+        lineSpacing: 1,
       })
       .setScrollFactor(0)
   }
@@ -1397,21 +1411,29 @@ export class CourtScene extends Phaser.Scene {
     const ballPosition = this.ball.getPosition()
     const ballVelocity = this.ball.getVelocity()
     const aiDifficultyProfile = aiDifficultyTuning[this.aiDifficulty]
+    const shortRuleDetail =
+      this.ruleDetail.length > 44 ? `${this.ruleDetail.slice(0, 41)}...` : this.ruleDetail
     this.debugText.setText([
       `FPS: ${Math.round(this.game.loop.actualFps)}`,
-      `Phase: ${this.matchPhase} server=${this.serverSide}(${this.getServeAttemptLabel()}) expected=${this.expectedHitter}`,
-      `Player: (${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)}) Aim=${this.player.getAimAngleDegrees().toFixed(1)} deg`,
-      `Hit: ${this.getHitStateText()} shot=${this.lastShotType} shotPower=${this.player.getLastHitPowerMultiplier().toFixed(2)} base=${this.player.getShotPowerMultiplier().toFixed(2)} charge=${Math.round(this.player.getChargeRatio() * 100)}% timing=${this.lastTimingQuality}`,
-      `ShotEval: quality=${Math.round(this.lastShotQuality * 100)}%`,
-      `ShotShape: liftBias=${this.playerSpinBias.toFixed(2)} pace=${this.paceModifierActive ? 'on' : 'off'} safety=${this.safetyModifierActive ? 'on' : 'off'}`,
-      `Ball: (${ballPosition.x.toFixed(1)}, ${ballPosition.y.toFixed(1)}) z=${this.ball.getHeight().toFixed(1)}`,
-      `BallVel: (${ballVelocity.x.toFixed(1)}, ${ballVelocity.y.toFixed(1)}, ${ballVelocity.z.toFixed(1)}) bounces=${this.ball.getBounceCount()} topSpin=${this.ball.getTopSpin().toFixed(2)}`,
+      `Phase: ${this.matchPhase} srv=${this.serverSide}(${this.getServeAttemptLabel()}) exp=${this.expectedHitter}`,
+      `Player: x=${this.player.x.toFixed(1)} y=${this.player.y.toFixed(1)} aim=${this.player.getAimAngleDegrees().toFixed(1)}deg`,
+      `Hit: ${this.getHitStateText()} type=${this.lastShotType} pwr=${this.player.getLastHitPowerMultiplier().toFixed(2)}`,
+      `Hit2: chg=${Math.round(this.player.getChargeRatio() * 100)}% timing=${this.lastTimingQuality}`,
+      `ShotEval: q=${Math.round(this.lastShotQuality * 100)}%`,
+      `Pressure: recv(last)=${Math.round(this.lastIncomingPressure * 100)}%`,
+      `PressFx: jit=±${this.lastAppliedJitterDeg.toFixed(1)}° pPen=${Math.round(this.lastPowerPenalty * 100)}% def=${this.lastForcedDefensiveReply ? 'yes' : 'no'}`,
+      `RallyQ: player=${Math.round(this.lastPlayerShotQuality * 100)}% opp=${Math.round(this.lastOpponentShotQuality * 100)}%`,
+      `Shape: lift=${this.playerSpinBias.toFixed(2)} pace=${this.paceModifierActive ? 'on' : 'off'} safe=${this.safetyModifierActive ? 'on' : 'off'}`,
+      `Ball: x=${ballPosition.x.toFixed(1)} y=${ballPosition.y.toFixed(1)} z=${this.ball.getHeight().toFixed(1)}`,
+      `Vel: x=${ballVelocity.x.toFixed(1)} y=${ballVelocity.y.toFixed(1)} z=${ballVelocity.z.toFixed(1)}`,
+      `Ball2: b=${this.ball.getBounceCount()} spin=${this.ball.getTopSpin().toFixed(2)}`,
       `Rule: ${this.ruleState}`,
-      `RuleDetail: ${this.ruleDetail}`,
+      `RuleD: ${shortRuleDetail}`,
       `Mode: ${this.achillesModeEnabled ? 'ACHILLES' : 'NORMAL'} (toggle ${achillesModeTuning.toggleKeyLabel})`,
       `Assist: aid=${this.trajectoryAidIntensity} precision=${this.precisionModeEnabled ? 'on' : 'off'} pause=${this.isPaused ? 'on' : 'off'}`,
-      `AI: ${this.aiState} (${this.aiDifficulty}/${this.aiTacticsSystem.getCurrentProfile()}) delay=${Math.ceil(this.aiReactionRemainingMs)}ms`,
-      `AITier: ${aiDifficultyProfile.label} pressure=${aiDifficultyProfile.pressureResilience} move=${aiDifficultyProfile.moveSpeed} err=±${aiDifficultyProfile.errorDeg}°`,
+      `AI: ${this.aiState} (${this.aiDifficulty}/${this.aiTacticsSystem.getCurrentProfile()}) dly=${Math.ceil(this.aiReactionRemainingMs)}ms`,
+      `AITier: react=${aiDifficultyProfile.reactionDelayMs}ms mov=${aiDifficultyProfile.moveSpeed} err=±${aiDifficultyProfile.errorDeg}°`,
+      `AIPrs: ${aiDifficultyProfile.pressureResilience} (${aiDifficultyProfile.label})`,
     ])
   }
 
@@ -1614,6 +1636,11 @@ export class CourtScene extends Phaser.Scene {
       spinBias,
       paceModifierActive,
       safetyModifierActive,
+      incomingShotQuality: side === 'player' ? this.lastOpponentShotQuality : this.lastPlayerShotQuality,
+      receiverPressureResistance:
+        side === 'player' ? 1 : side === 'opponent' ? aiDifficultyTuning[this.aiDifficulty].pressureResponseMultiplier : 1,
+      forcedDefensiveMaxChance:
+        side === 'player' ? 0 : aiDifficultyTuning[this.aiDifficulty].forcedDefensiveReplyMaxChance,
     })
 
     this.ball.launch(
@@ -1662,6 +1689,15 @@ export class CourtScene extends Phaser.Scene {
     this.lastShotType = shotType
     this.lastTimingQuality = timing.quality
     this.lastShotQuality = strike.shotQuality
+    this.lastIncomingPressure = strike.effectiveIncomingPressure
+    this.lastAppliedJitterDeg = strike.appliedJitterDeg
+    this.lastPowerPenalty = strike.appliedPowerPenalty
+    this.lastForcedDefensiveReply = strike.forcedDefensiveReply
+    if (side === 'player') {
+      this.lastPlayerShotQuality = strike.shotQuality
+    } else {
+      this.lastOpponentShotQuality = strike.shotQuality
+    }
     this.aiReactionRemainingMs = aiDifficultyTuning[this.aiDifficulty].reactionDelayMs
 
     this.setRallyMovementBounds()
@@ -1828,6 +1864,10 @@ export class CourtScene extends Phaser.Scene {
     this.pendingPlayerSwingMs = 0
     this.pendingPlayerSwingPowerMul = 1
     this.pendingPointResetMs = 0
+    this.lastIncomingPressure = 0
+    this.lastAppliedJitterDeg = 0
+    this.lastPowerPenalty = 0
+    this.lastForcedDefensiveReply = false
     this.expectedHitter = this.serverSide
     this.rallyLastHitter = this.serverSide
     this.expectedServeBox = this.getServeTargetBox(this.serverSide, this.serveIsDeuceCourt)

@@ -54,6 +54,8 @@ export const aiDifficultyTuning: Record<
     shotPowerMultiplier: number
     shotAngleSpreadMultiplier: number
     shotErrorMultiplier: number
+    pressureResponseMultiplier: number
+    forcedDefensiveReplyMaxChance: number
     label: string
     summary: string
     pressureResilience: AIPressureResilience
@@ -68,6 +70,8 @@ export const aiDifficultyTuning: Record<
     shotPowerMultiplier: 0.9,
     shotAngleSpreadMultiplier: 0.72,
     shotErrorMultiplier: 1.3,
+    pressureResponseMultiplier: 1.24,
+    forcedDefensiveReplyMaxChance: 0.18,
     label: 'Arcade Intro',
     summary: 'Slow footwork and safer, lower-power ball striking.',
     pressureResilience: 'low',
@@ -81,6 +85,8 @@ export const aiDifficultyTuning: Record<
     shotPowerMultiplier: 1,
     shotAngleSpreadMultiplier: 1,
     shotErrorMultiplier: 1,
+    pressureResponseMultiplier: 1.05,
+    forcedDefensiveReplyMaxChance: 0.12,
     label: 'Balanced Rally',
     summary: 'Balanced reactions and pressure handling.',
     pressureResilience: 'medium',
@@ -94,6 +100,8 @@ export const aiDifficultyTuning: Record<
     shotPowerMultiplier: 1.08,
     shotAngleSpreadMultiplier: 1.22,
     shotErrorMultiplier: 0.78,
+    pressureResponseMultiplier: 0.9,
+    forcedDefensiveReplyMaxChance: 0.07,
     label: 'Tour Pace',
     summary: 'Fast coverage with aggressive, cleaner shot-making.',
     pressureResilience: 'high',

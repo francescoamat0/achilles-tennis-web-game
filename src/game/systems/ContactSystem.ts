@@ -6,6 +6,7 @@ import {
   advancedShotTuning,
   incomingPressureTuning,
   precisionModeTuning,
+  shotPressureResponseTuning,
   shotSpinTuning,
   shotContextTuning,
   shotTypeTuning,
@@ -47,6 +48,9 @@ export type StrikeComputationInput = {
   spinBias: number
   paceModifierActive: boolean
   safetyModifierActive: boolean
+  incomingShotQuality: number
+  receiverPressureResistance: number
+  forcedDefensiveMaxChance: number
 }
 
 export type StrikeComputationResult = {
@@ -61,6 +65,10 @@ export type StrikeComputationResult = {
   topSpin: number
   sideSpin: number
   shotQuality: number
+  effectiveIncomingPressure: number
+  appliedJitterDeg: number
+  appliedPowerPenalty: number
+  forcedDefensiveReply: boolean
 }
 
 export class ContactSystem {
@@ -124,9 +132,27 @@ export class ContactSystem {
           1,
         ) * shotContextTuning.stretchPenaltyMax
     const incomingPressure = this.getIncomingPressure(input.side, input.ballPosition, input.ballVelocity)
+    const highQualityBoost = Phaser.Math.Clamp(
+      (input.incomingShotQuality - shotPressureResponseTuning.highQualityBoostStart) /
+        (1 - shotPressureResponseTuning.highQualityBoostStart),
+      0,
+      1,
+    ) * shotPressureResponseTuning.highQualityBoostMax
+    const blendedIncomingPressure = Phaser.Math.Clamp(
+      incomingPressure * shotPressureResponseTuning.physicalWeight +
+        input.incomingShotQuality * shotPressureResponseTuning.qualityWeight +
+        highQualityBoost,
+      0,
+      1,
+    )
+    const effectiveIncomingPressure = Phaser.Math.Clamp(
+      blendedIncomingPressure * input.receiverPressureResistance,
+      0,
+      1,
+    )
     const attackWindow = this.getAttackWindow(input.side, input.ballPosition, input.ballVelocity, incomingPressure)
     const activatedPressure = Phaser.Math.Clamp(
-      (incomingPressure - incomingPressureTuning.pressureActivationStart) /
+      (effectiveIncomingPressure - incomingPressureTuning.pressureActivationStart) /
         (1 - incomingPressureTuning.pressureActivationStart),
       0,
       1,
@@ -141,6 +167,16 @@ export class ContactSystem {
       (runPenalty + stretchPenalty) * 20 + activatedPressure * incomingPressureTuning.pressureJitterDegMax
     const paceActive = input.paceModifierActive && !input.safetyModifierActive
     const safetyActive = input.safetyModifierActive && !input.paceModifierActive
+    const forcedDefensiveChance = Phaser.Math.Clamp(
+      Math.pow(effectiveIncomingPressure, shotPressureResponseTuning.forcedDefensivePressureExponent) *
+        input.forcedDefensiveMaxChance +
+        shotPressureResponseTuning.forcedDefensiveBaseMax *
+          activatedPressure *
+          (0.85 + (runPenalty + stretchPenalty) * 1.8),
+      0,
+      0.55,
+    )
+    const forcedDefensiveReply = !input.isServe && Math.random() < forcedDefensiveChance
 
     let totalJitterDeg = timingJitterDeg * serveJitterScale + input.extraErrorDeg + contextJitterDeg
     if (!input.isServe) {
@@ -151,6 +187,9 @@ export class ContactSystem {
     }
     if (safetyActive) {
       totalJitterDeg *= advancedShotTuning.safetyJitterMultiplier
+    }
+    if (forcedDefensiveReply) {
+      totalJitterDeg += shotPressureResponseTuning.forcedDefensiveJitterDeg
     }
 
     const jitterRadians = Phaser.Math.DegToRad(
@@ -235,7 +274,10 @@ export class ContactSystem {
       1 + incomingPressureTuning.attackPowerBoostMax,
       activatedAttack,
     )
-    const contextPowerMul = input.isServe ? 1 : pressurePowerMul * attackPowerMul
+    let contextPowerMul = input.isServe ? 1 : pressurePowerMul * attackPowerMul
+    if (forcedDefensiveReply) {
+      contextPowerMul *= shotPressureResponseTuning.forcedDefensivePowerCap
+    }
     const clampedManualPower = Phaser.Math.Clamp(input.manualPowerMultiplier, 0.86, 1.26)
     const chargedPowerRatio = Phaser.Math.Clamp((clampedManualPower - 1) / 0.26, 0, 1)
     const serveManualPower = Phaser.Math.Linear(1.02, 1.24, chargedPowerRatio)
@@ -313,6 +355,8 @@ export class ContactSystem {
       runPenalty,
       stretchPenalty,
       activatedPressure,
+      effectiveIncomingPressure,
+      forcedDefensiveReply,
     })
 
     return {
@@ -327,6 +371,10 @@ export class ContactSystem {
       topSpin: stabilized.topSpin,
       sideSpin,
       shotQuality,
+      effectiveIncomingPressure,
+      appliedJitterDeg: totalJitterDeg,
+      appliedPowerPenalty: Phaser.Math.Clamp(1 - contextPowerMul, 0, 1),
+      forcedDefensiveReply,
     }
   }
 
@@ -346,6 +394,8 @@ export class ContactSystem {
     runPenalty: number
     stretchPenalty: number
     activatedPressure: number
+    effectiveIncomingPressure: number
+    forcedDefensiveReply: boolean
   }): number {
     const netY = worldBounds.height / 2
     const bounceSimulation = this.simulateFirstBounce({
@@ -410,7 +460,12 @@ export class ContactSystem {
     const timingQuality = input.timing.quality === 'perfect'
       ? 1
       : Phaser.Math.Clamp(0.9 - input.timing.severity * 0.75, 0.2, 0.92)
-    const contextPenalty = input.runPenalty * 1.4 + input.stretchPenalty * 1.5 + input.activatedPressure * 0.45
+    const contextPenalty =
+      input.runPenalty * 1.4 +
+      input.stretchPenalty * 1.5 +
+      input.activatedPressure * 0.45 +
+      input.effectiveIncomingPressure * shotPressureResponseTuning.defensivePressureRelief +
+      (input.forcedDefensiveReply ? 0.16 : 0)
     const contextQuality = Phaser.Math.Clamp(1 - contextPenalty, 0, 1)
 
     return Phaser.Math.Clamp(
@@ -632,7 +687,7 @@ export class ContactSystem {
       pacePressure * 0.42 + depthPressure * 0.34 + anglePressure * 0.24,
       0,
       1,
-    ) * 0.58
+    ) * 0.88
   }
 
   private getAttackWindow(
