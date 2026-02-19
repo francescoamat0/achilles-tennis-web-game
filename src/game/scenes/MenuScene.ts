@@ -54,6 +54,11 @@ export class MenuScene extends Phaser.Scene {
   }
 
   public create(): void {
+    // Scene instances are reused by Phaser, so clear per-run references before recreating UI objects.
+    this.optionTexts.length = 0
+    this.selectionIndex = 0
+    this.menuKeys = null
+
     this.add.rectangle(worldBounds.width / 2, worldBounds.height / 2, worldBounds.width, worldBounds.height, 0x061642, 1)
     this.add
       .text(worldBounds.width / 2, 68, "BROKEN ACHILLES' - TORINO FINALS", {

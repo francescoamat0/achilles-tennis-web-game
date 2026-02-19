@@ -141,6 +141,8 @@ export class CourtScene extends Phaser.Scene {
     this.trajectoryAidIntensity = this.matchOptions.trajectoryAidIntensity
     this.precisionModeEnabled = this.matchOptions.precisionMode
     this.debugEnabled = this.matchOptions.debugEnabled
+    this.serverSide = 'player'
+    this.playerSpinBias = 0
     this.isPaused = false
     this.paceModifierActive = false
     this.safetyModifierActive = false
