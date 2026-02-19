@@ -7,7 +7,6 @@ import {
   incomingPressureTuning,
   precisionModeTuning,
   shotPressureResponseTuning,
-  shotSpinTuning,
   shotContextTuning,
   shotTypeTuning,
   spinControlTuning,
@@ -16,6 +15,13 @@ import {
   type ShotType,
   type TimingQuality,
 } from '../config/shotConfig'
+import {
+  computeChargedPowerRatio,
+  computeEffectiveIncomingPressureContext,
+  computeForcedDefensiveChance,
+  computeServeManualPowerMultiplier,
+  computeSpinState,
+} from './DynamicsMath'
 import type { Side } from './ScoringSystem'
 
 export type TimingEvaluation = {
@@ -98,7 +104,6 @@ export class ContactSystem {
   public computeStrike(input: StrikeComputationInput): StrikeComputationResult {
     const timingProfile = timingQualityTuning[input.timing.quality]
     const shotProfile = shotTypeTuning[input.shotType]
-    const spinProfile = shotSpinTuning[input.shotType]
     const precisionProfile = input.precisionModeEnabled
       ? precisionModeTuning.precision
       : precisionModeTuning.accessible
@@ -136,34 +141,14 @@ export class ContactSystem {
     const incomingPressure = input.isServe
       ? 0
       : this.getIncomingPressure(input.side, input.ballPosition, input.ballVelocity)
-    const highQualityBoost = Phaser.Math.Clamp(
-      (incomingShotQuality - shotPressureResponseTuning.highQualityBoostStart) /
-        (1 - shotPressureResponseTuning.highQualityBoostStart),
-      0,
-      1,
-    ) * shotPressureResponseTuning.highQualityBoostMax
-    const blendedIncomingPressure = Phaser.Math.Clamp(
-      incomingPressure * shotPressureResponseTuning.physicalWeight +
-        incomingShotQuality * shotPressureResponseTuning.qualityWeight +
-        highQualityBoost,
-      0,
-      1,
-    )
-    const curvedIncomingPressure = Phaser.Math.Clamp(Math.pow(blendedIncomingPressure, 0.84), 0, 1)
-    const effectiveIncomingPressure = Phaser.Math.Clamp(
-      curvedIncomingPressure * input.receiverPressureResistance,
-      0,
-      1,
-    )
+    const { effectiveIncomingPressure, activatedPressure } = computeEffectiveIncomingPressureContext({
+      physicalIncomingPressure: incomingPressure,
+      incomingShotQuality,
+      receiverPressureResistance: input.receiverPressureResistance,
+    })
     const attackWindow = input.isServe
       ? 0
       : this.getAttackWindow(input.side, input.ballPosition, input.ballVelocity, incomingPressure)
-    const activatedPressure = Phaser.Math.Clamp(
-      (effectiveIncomingPressure - incomingPressureTuning.pressureActivationStart) /
-        (1 - incomingPressureTuning.pressureActivationStart),
-      0,
-      1,
-    )
     const activatedAttack = Phaser.Math.Clamp(
       (attackWindow - incomingPressureTuning.attackActivationStart) /
         (1 - incomingPressureTuning.attackActivationStart),
@@ -174,15 +159,13 @@ export class ContactSystem {
       (runPenalty + stretchPenalty) * 20 + activatedPressure * incomingPressureTuning.pressureJitterDegMax
     const paceActive = input.paceModifierActive && !input.safetyModifierActive
     const safetyActive = input.safetyModifierActive && !input.paceModifierActive
-    const forcedDefensiveChance = Phaser.Math.Clamp(
-      Math.pow(effectiveIncomingPressure, shotPressureResponseTuning.forcedDefensivePressureExponent) *
-        input.forcedDefensiveMaxChance +
-        shotPressureResponseTuning.forcedDefensiveBaseMax *
-          activatedPressure *
-          (0.85 + (runPenalty + stretchPenalty) * 1.8),
-      0,
-      0.62,
-    )
+    const forcedDefensiveChance = computeForcedDefensiveChance({
+      effectiveIncomingPressure,
+      activatedPressure,
+      runPenalty,
+      stretchPenalty,
+      forcedDefensiveMaxChance: input.forcedDefensiveMaxChance,
+    })
     const forcedDefensiveReply = !input.isServe && Math.random() < forcedDefensiveChance
 
     let totalJitterDeg = timingJitterDeg * serveJitterScale + input.extraErrorDeg + contextJitterDeg
@@ -286,37 +269,19 @@ export class ContactSystem {
       contextPowerMul *= shotPressureResponseTuning.forcedDefensivePowerCap
     }
     const clampedManualPower = Phaser.Math.Clamp(input.manualPowerMultiplier, 0.86, 1.26)
-    const chargedPowerRatio = Phaser.Math.Clamp((clampedManualPower - 1) / 0.26, 0, 1)
-    const serveChargeCurve = Phaser.Math.Clamp(Math.pow(chargedPowerRatio, 0.78), 0, 1)
-    const serveManualPower = Phaser.Math.Linear(0.94, 1.46, serveChargeCurve)
-    const spinBias = Phaser.Math.Clamp(
-      input.spinBias,
-      -advancedShotTuning.maxSpinBias,
-      advancedShotTuning.maxSpinBias,
-    )
-
-    let topSpin = spinProfile.baseTopSpin + spinBias * spinProfile.spinBiasTopSpinInfluence
-    if (input.isServe) {
-      topSpin *= spinControlTuning.serveTopSpinScale
-      if (input.shotType === 'slice') {
-        topSpin = spinControlTuning.serveSliceTopSpin
-      } else if (input.shotType === 'flat') {
-        topSpin = Math.max(topSpin, 0.32 + chargedPowerRatio * 0.18)
-      }
-    } else if (input.shotType !== 'slice') {
-      topSpin += chargedPowerRatio * 0.24
-    }
-    if (paceActive) {
-      topSpin *= spinControlTuning.paceTopSpinMultiplier
-    } else if (safetyActive) {
-      topSpin *= advancedShotTuning.safetySpinMultiplier
-    }
-    topSpin = Phaser.Math.Clamp(topSpin, -spinControlTuning.maxTopSpin, spinControlTuning.maxTopSpin)
-
-    let sideSpin = 0
-    if (input.isServe && input.shotType === 'slice') {
-      sideSpin = input.side === 'player' ? -spinControlTuning.serveSliceSideSpin : spinControlTuning.serveSliceSideSpin
-    }
+    const chargedPowerRatio = computeChargedPowerRatio(clampedManualPower)
+    const serveManualPower = computeServeManualPowerMultiplier(chargedPowerRatio)
+    const spinState = computeSpinState({
+      side: input.side,
+      shotType: input.shotType,
+      isServe: input.isServe,
+      spinBias: input.spinBias,
+      chargedPowerRatio,
+      paceActive,
+      safetyActive,
+    })
+    const topSpin = spinState.topSpin
+    const sideSpin = spinState.sideSpin
 
     const stabilized = this.stabilizeTrajectory({
       side: input.side,
