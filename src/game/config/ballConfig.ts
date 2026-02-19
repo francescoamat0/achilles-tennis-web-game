@@ -20,8 +20,8 @@ export const ballTuning = {
   maxVisualScaleBoost: 0.28,
   maxShadowShrink: 0.62,
   maxTrackedHeight: 280,
-  visualSpeedReference: 980,
-  maxMotionStretch: 0.18,
-  spinVisualRotationDeg: 18,
-  fastShotShadowBoost: 0.06,
+  visualSpeedReference: 760,
+  maxMotionStretch: 0.34,
+  spinVisualRotationDeg: 32,
+  fastShotShadowBoost: 0.11,
 } as const

@@ -286,8 +286,10 @@ export class ContactSystem {
     }
     const clampedManualPower = Phaser.Math.Clamp(input.manualPowerMultiplier, 0.86, 1.26)
     const chargedPowerRatio = Phaser.Math.Clamp((clampedManualPower - 1) / 0.26, 0, 1)
-    const serveChargeCurve = Phaser.Math.Clamp(Math.pow(chargedPowerRatio, 0.78), 0, 1)
-    const serveManualPower = Phaser.Math.Linear(0.94, 1.46, serveChargeCurve)
+    const serveChargeCurve = Phaser.Math.Clamp(Math.pow(chargedPowerRatio, 0.72), 0, 1)
+    const serveManualPower = input.serveAttempt === 1
+      ? Phaser.Math.Linear(0.92, 1.76, serveChargeCurve)
+      : Phaser.Math.Linear(0.9, 1.4, serveChargeCurve)
     const spinBias = Phaser.Math.Clamp(
       input.spinBias,
       -advancedShotTuning.maxSpinBias,
@@ -359,6 +361,7 @@ export class ContactSystem {
       verticalMultiplier: stabilized.verticalMultiplier,
       topSpin: stabilized.topSpin,
       sideSpin,
+      chargedPowerRatio,
       runPenalty,
       stretchPenalty,
       activatedPressure,
@@ -398,6 +401,7 @@ export class ContactSystem {
     verticalMultiplier: number
     topSpin: number
     sideSpin: number
+    chargedPowerRatio: number
     runPenalty: number
     stretchPenalty: number
     activatedPressure: number
@@ -476,17 +480,19 @@ export class ContactSystem {
     const contextQuality = Phaser.Math.Clamp(1 - contextPenalty, 0, 1)
 
     if (input.isServe) {
-      const servePaceQuality = Phaser.Math.Clamp((input.speedMultiplier - 0.95) / 1.25, 0, 1)
-      const servePlacementQuality = Phaser.Math.Clamp(depthQuality * 0.72 + angleQuality * 0.28, 0, 1)
-      const serveAggressionBonus = input.serveAttempt === 1 ? 0.05 : 0
+      const servePaceQuality = Phaser.Math.Clamp((input.speedMultiplier - 0.86) / 1.05, 0, 1)
+      const servePlacementQuality = Phaser.Math.Clamp(depthQuality * 0.65 + angleQuality * 0.35, 0, 1)
+      const serveAggressionQuality = input.serveAttempt === 1
+        ? Phaser.Math.Clamp(0.45 + input.chargedPowerRatio * 0.55, 0, 1)
+        : Phaser.Math.Clamp(0.35 + input.chargedPowerRatio * 0.35, 0, 1)
 
       return Phaser.Math.Clamp(
-        servePaceQuality * 0.42 +
-          servePlacementQuality * 0.26 +
-          spinQuality * 0.08 +
+        servePaceQuality * 0.5 +
+          servePlacementQuality * 0.22 +
+          spinQuality * 0.06 +
           timingQuality * 0.08 +
-          contextQuality * 0.1 +
-          serveAggressionBonus,
+          contextQuality * 0.06 +
+          serveAggressionQuality * 0.08,
         0,
         1,
       )
@@ -524,7 +530,8 @@ export class ContactSystem {
     let topSpin = input.topSpin
     const netY = worldBounds.height / 2
 
-    for (let i = 0; i < 5; i += 1) {
+    const maxIterations = input.isServe ? 3 : 5
+    for (let i = 0; i < maxIterations; i += 1) {
       const simulation = this.simulateFirstBounce({
         launchY: input.launchY,
         launchHeight: input.launchHeight,
@@ -545,28 +552,28 @@ export class ContactSystem {
       let changed = false
 
       if (input.isServe) {
-        const chargeDepthBoost = (input.serveAttempt === 1 ? 42 : 20) * input.chargedPowerRatio
+        const chargeDepthBoost = (input.serveAttempt === 1 ? 96 : 48) * input.chargedPowerRatio
         const minForwardDistance =
-          (input.serveAttempt === 1 ? 300 : 292) + chargeDepthBoost * 0.5
+          (input.serveAttempt === 1 ? 300 : 292) + chargeDepthBoost * 0.4
         const maxForwardDistance =
           (input.serveAttempt === 1 ? 396 : 384) + chargeDepthBoost
         const desiredNetHeight =
-          (input.serveAttempt === 1 ? 52 : 56) -
-          input.chargedPowerRatio * (input.serveAttempt === 1 ? 12 : 6)
+          (input.serveAttempt === 1 ? 50 : 56) -
+          input.chargedPowerRatio * (input.serveAttempt === 1 ? 14 : 6)
         const forwardDistance = Math.abs(simulation.bounceY - input.launchY)
 
         if (sameSideBounce || netHeight < desiredNetHeight) {
           const netGap = sameSideBounce ? 24 : desiredNetHeight - netHeight
-          const netBoost = Phaser.Math.Clamp(netGap / 84, 0.03, 0.12)
+          const netBoost = Phaser.Math.Clamp(netGap / 90, 0.02, 0.1)
           verticalMultiplier *= 1 + netBoost
-          speedMultiplier *= 1 - netBoost * 0.06
+          speedMultiplier *= 1 - netBoost * 0.04
           topSpin *= 0.95
           changed = true
         }
 
         if (forwardDistance < minForwardDistance) {
           const depthGap = minForwardDistance - forwardDistance
-          const speedBoost = Phaser.Math.Clamp(depthGap / minForwardDistance, 0.02, 0.12)
+          const speedBoost = Phaser.Math.Clamp(depthGap / minForwardDistance, 0.02, 0.09)
           speedMultiplier *= 1 + speedBoost
           topSpin *= 0.97
           changed = true
@@ -575,9 +582,10 @@ export class ContactSystem {
           const speedCut = Phaser.Math.Clamp(
             depthGap / maxForwardDistance,
             0.03,
-            input.serveAttempt === 1 ? 0.14 : 0.2,
+            input.serveAttempt === 1 ? 0.08 : 0.16,
           )
           speedMultiplier *= 1 - speedCut
+          verticalMultiplier *= 1 + Phaser.Math.Clamp(depthGap / maxForwardDistance * 0.16, 0.02, 0.09)
           topSpin += (input.serveAttempt === 1 ? 0.08 : 0.12) + input.chargedPowerRatio * 0.08
           changed = true
         }
@@ -628,7 +636,7 @@ export class ContactSystem {
         }
       }
 
-      const maxSpeedMultiplier = input.isServe ? 2.18 : 1.95
+      const maxSpeedMultiplier = input.isServe ? 2.45 : 1.95
       speedMultiplier = Phaser.Math.Clamp(speedMultiplier, 0.76, maxSpeedMultiplier)
       verticalMultiplier = Phaser.Math.Clamp(verticalMultiplier, 0.76, 1.55)
       topSpin = Phaser.Math.Clamp(topSpin, -spinControlTuning.maxTopSpin, spinControlTuning.maxTopSpin)
