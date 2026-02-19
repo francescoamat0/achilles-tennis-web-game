@@ -1876,6 +1876,9 @@ export class CourtScene extends Phaser.Scene {
     this.pendingPlayerSwingMs = 0
     this.pendingPlayerSwingPowerMul = 1
     this.pendingPointResetMs = 0
+    this.lastShotQuality = 0
+    this.lastPlayerShotQuality = 0
+    this.lastOpponentShotQuality = 0
     this.lastIncomingPressure = 0
     this.lastAppliedJitterDeg = 0
     this.lastPowerPenalty = 0

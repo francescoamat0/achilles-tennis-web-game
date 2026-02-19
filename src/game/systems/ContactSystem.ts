@@ -131,16 +131,19 @@ export class ContactSystem {
           0,
           1,
         ) * shotContextTuning.stretchPenaltyMax
-    const incomingPressure = this.getIncomingPressure(input.side, input.ballPosition, input.ballVelocity)
+    const incomingShotQuality = input.isServe ? 0 : input.incomingShotQuality
+    const incomingPressure = input.isServe
+      ? 0
+      : this.getIncomingPressure(input.side, input.ballPosition, input.ballVelocity)
     const highQualityBoost = Phaser.Math.Clamp(
-      (input.incomingShotQuality - shotPressureResponseTuning.highQualityBoostStart) /
+      (incomingShotQuality - shotPressureResponseTuning.highQualityBoostStart) /
         (1 - shotPressureResponseTuning.highQualityBoostStart),
       0,
       1,
     ) * shotPressureResponseTuning.highQualityBoostMax
     const blendedIncomingPressure = Phaser.Math.Clamp(
       incomingPressure * shotPressureResponseTuning.physicalWeight +
-        input.incomingShotQuality * shotPressureResponseTuning.qualityWeight +
+        incomingShotQuality * shotPressureResponseTuning.qualityWeight +
         highQualityBoost,
       0,
       1,
@@ -151,7 +154,9 @@ export class ContactSystem {
       0,
       1,
     )
-    const attackWindow = this.getAttackWindow(input.side, input.ballPosition, input.ballVelocity, incomingPressure)
+    const attackWindow = input.isServe
+      ? 0
+      : this.getAttackWindow(input.side, input.ballPosition, input.ballVelocity, incomingPressure)
     const activatedPressure = Phaser.Math.Clamp(
       (effectiveIncomingPressure - incomingPressureTuning.pressureActivationStart) /
         (1 - incomingPressureTuning.pressureActivationStart),
