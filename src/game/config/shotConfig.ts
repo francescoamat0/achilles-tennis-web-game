@@ -126,6 +126,48 @@ export const advancedShotTuning = {
   safetySpinMultiplier: 0.9,
 } as const
 
+export const trajectoryStabilizationTuning = {
+  maxIterations: {
+    serve: 3,
+    rally: 4,
+  },
+  preserveSpinSignThreshold: 0.2,
+  serveClamp: {
+    speedDeltaMax: 0.34,
+    verticalDeltaMax: 0.24,
+    topSpinDeltaMax: 0.3,
+  },
+  rally: {
+    flat: {
+      speedDeltaMax: 0.22,
+      verticalDeltaMax: 0.14,
+      topSpinDeltaMax: 0.2,
+      correctionGain: 0.94,
+      targetDepthMin: 194,
+      targetDepthMax: 276,
+      desiredNetHeight: 42,
+    },
+    topspin: {
+      speedDeltaMax: 0.18,
+      verticalDeltaMax: 0.2,
+      topSpinDeltaMax: 0.28,
+      correctionGain: 0.84,
+      targetDepthMin: 172,
+      targetDepthMax: 252,
+      desiredNetHeight: 50,
+    },
+    slice: {
+      speedDeltaMax: 0.16,
+      verticalDeltaMax: 0.16,
+      topSpinDeltaMax: 0.22,
+      correctionGain: 0.88,
+      targetDepthMin: 132,
+      targetDepthMax: 220,
+      desiredNetHeight: 40,
+    },
+  },
+} as const
+
 export const shotSpinTuning: Record<
   ShotType,
   { baseTopSpin: number; spinBiasTopSpinInfluence: number }

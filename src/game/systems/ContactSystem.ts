@@ -11,6 +11,7 @@ import {
   shotContextTuning,
   shotTypeTuning,
   spinControlTuning,
+  trajectoryStabilizationTuning,
   timingQualityTuning,
   type ShotType,
   type TimingQuality,
@@ -519,12 +520,17 @@ export class ContactSystem {
     paceActive: boolean
     safetyActive: boolean
   }): { speedMultiplier: number; verticalMultiplier: number; topSpin: number } {
+    const baseSpeedMultiplier = input.speedMultiplier
+    const baseVerticalMultiplier = input.verticalMultiplier
+    const baseTopSpin = input.topSpin
     let speedMultiplier = input.speedMultiplier
     let verticalMultiplier = input.verticalMultiplier
     let topSpin = input.topSpin
     const netY = worldBounds.height / 2
+    const rallyProfile = trajectoryStabilizationTuning.rally[input.shotType]
+    const maxIterations = input.isServe ? 5 : trajectoryStabilizationTuning.maxIterations.rally
 
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < maxIterations; i += 1) {
       const simulation = this.simulateFirstBounce({
         launchY: input.launchY,
         launchHeight: input.launchHeight,
@@ -583,8 +589,8 @@ export class ContactSystem {
         }
       } else {
         const depthFromNet = Math.abs(simulation.bounceY - netY)
-        const baseDepthMin = input.shotType === 'slice' ? 136 : 184
-        const baseDepthMax = input.shotType === 'slice' ? 224 : 268
+        const baseDepthMin = rallyProfile.targetDepthMin
+        const baseDepthMax = rallyProfile.targetDepthMax
         const chargeDepthBoost =
           (input.shotType === 'slice' ? 6 : 14) * input.chargedPowerRatio
         let targetDepthMin = baseDepthMin + chargeDepthBoost
@@ -598,20 +604,21 @@ export class ContactSystem {
         }
         targetDepthMax = Math.min(276, targetDepthMax)
         targetDepthMin = Math.min(targetDepthMin, targetDepthMax - 18)
-        const desiredNetHeight = input.shotType === 'slice' ? 44 : input.paceActive ? 40 : 46
+        const desiredNetHeight =
+          rallyProfile.desiredNetHeight + (input.paceActive ? -4 : input.safetyActive ? 4 : 0)
 
         if (sameSideBounce || netHeight < desiredNetHeight) {
           const netGap = sameSideBounce ? 26 : desiredNetHeight - netHeight
-          const netBoost = Phaser.Math.Clamp(netGap / 90, 0.03, 0.14)
+          const netBoost = Phaser.Math.Clamp(netGap / 94, 0.02, 0.11) * rallyProfile.correctionGain
           verticalMultiplier *= 1 + netBoost
-          speedMultiplier *= 1 - netBoost * 0.1
+          speedMultiplier *= 1 - netBoost * 0.07
           topSpin *= 0.95
           changed = true
         }
 
         if (depthFromNet < targetDepthMin) {
           const depthGap = targetDepthMin - depthFromNet
-          const speedBoost = Phaser.Math.Clamp(depthGap / targetDepthMin, 0.04, 0.18)
+          const speedBoost = Phaser.Math.Clamp(depthGap / targetDepthMin, 0.03, 0.12) * rallyProfile.correctionGain
           speedMultiplier *= 1 + speedBoost
           if (input.shotType !== 'slice') {
             topSpin *= 0.97
@@ -619,7 +626,7 @@ export class ContactSystem {
           changed = true
         } else if (depthFromNet > targetDepthMax) {
           const depthGap = depthFromNet - targetDepthMax
-          const speedCut = Phaser.Math.Clamp(depthGap / targetDepthMax, 0.03, 0.1)
+          const speedCut = Phaser.Math.Clamp(depthGap / targetDepthMax, 0.02, 0.08) * rallyProfile.correctionGain
           speedMultiplier *= 1 - speedCut
           if (input.shotType !== 'slice') {
             topSpin += 0.05
@@ -629,9 +636,23 @@ export class ContactSystem {
       }
 
       const maxSpeedMultiplier = input.isServe ? 2.18 : 1.95
-      speedMultiplier = Phaser.Math.Clamp(speedMultiplier, 0.76, maxSpeedMultiplier)
-      verticalMultiplier = Phaser.Math.Clamp(verticalMultiplier, 0.76, 1.55)
-      topSpin = Phaser.Math.Clamp(topSpin, -spinControlTuning.maxTopSpin, spinControlTuning.maxTopSpin)
+      if (input.isServe) {
+        speedMultiplier = Phaser.Math.Clamp(speedMultiplier, 0.76, maxSpeedMultiplier)
+        verticalMultiplier = Phaser.Math.Clamp(verticalMultiplier, 0.76, 1.55)
+        topSpin = Phaser.Math.Clamp(topSpin, -spinControlTuning.maxTopSpin, spinControlTuning.maxTopSpin)
+      } else {
+        speedMultiplier = Phaser.Math.Clamp(
+          speedMultiplier,
+          Math.max(0.76, baseSpeedMultiplier - rallyProfile.speedDeltaMax),
+          Math.min(maxSpeedMultiplier, baseSpeedMultiplier + rallyProfile.speedDeltaMax),
+        )
+        verticalMultiplier = Phaser.Math.Clamp(
+          verticalMultiplier,
+          Math.max(0.76, baseVerticalMultiplier - rallyProfile.verticalDeltaMax),
+          Math.min(1.55, baseVerticalMultiplier + rallyProfile.verticalDeltaMax),
+        )
+        topSpin = this.clampSpinWithIdentity(baseTopSpin, topSpin, rallyProfile.topSpinDeltaMax)
+      }
 
       if (!changed) {
         break
@@ -643,6 +664,24 @@ export class ContactSystem {
       verticalMultiplier,
       topSpin,
     }
+  }
+
+  private clampSpinWithIdentity(baseTopSpin: number, candidateTopSpin: number, deltaMax: number): number {
+    const clamped = Phaser.Math.Clamp(
+      candidateTopSpin,
+      baseTopSpin - deltaMax,
+      baseTopSpin + deltaMax,
+    )
+    if (Math.abs(baseTopSpin) < trajectoryStabilizationTuning.preserveSpinSignThreshold) {
+      return Phaser.Math.Clamp(clamped, -spinControlTuning.maxTopSpin, spinControlTuning.maxTopSpin)
+    }
+
+    if (Math.sign(clamped) === Math.sign(baseTopSpin) || Math.abs(clamped) < 0.02) {
+      return Phaser.Math.Clamp(clamped, -spinControlTuning.maxTopSpin, spinControlTuning.maxTopSpin)
+    }
+
+    const preservedMagnitude = Math.max(0.06, Math.min(Math.abs(baseTopSpin) * 0.85, spinControlTuning.maxTopSpin))
+    return Math.sign(baseTopSpin) * preservedMagnitude
   }
 
   private simulateFirstBounce(input: {
