@@ -281,20 +281,20 @@ export class Ball {
       1,
     )
     const motionStretch = speedRatio * ballTuning.maxMotionStretch
-    const ballScale = 1 + heightRatio * ballTuning.maxVisualScaleBoost + speedRatio * 0.16
+    const ballScale = 1 + heightRatio * ballTuning.maxVisualScaleBoost + speedRatio * 0.08
     const shadowScale = 1 - heightRatio * ballTuning.maxShadowShrink
     const shadowAlpha = Phaser.Math.Clamp(
       Phaser.Math.Linear(0.26, 0.09, heightRatio) + speedRatio * ballTuning.fastShotShadowBoost,
       0.08,
       0.34,
     )
-    const speedScaleX = ballScale * (1 + motionStretch * 0.78)
-    const speedScaleY = ballScale * (1 - motionStretch * 0.52)
+    const speedScaleX = ballScale * (1 + motionStretch * 0.58)
+    const speedScaleY = ballScale * (1 - motionStretch * 0.34)
     const motionBearing = Math.atan2(this.velocity.y, this.velocity.x)
     const spinRotation = (this.sideSpin * 1.22 + this.topSpin * 0.52) *
       Phaser.Math.DegToRad(ballTuning.spinVisualRotationDeg)
-    const visualRotation = motionBearing * 0.1 + spinRotation * (0.5 + spinVisualRatio * 0.7)
-    const visualAlpha = Phaser.Math.Clamp(0.88 + speedRatio * 0.14, 0.86, 1)
+    const visualRotation = motionBearing * 0.07 + spinRotation * (0.4 + spinVisualRatio * 0.6)
+    const visualAlpha = Phaser.Math.Clamp(0.92 + speedRatio * 0.08, 0.9, 1)
 
     this.shadowVisual.setPosition(this.position.x, this.position.y)
     this.shadowVisual.setScale(shadowScale)

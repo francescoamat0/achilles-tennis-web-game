@@ -2297,26 +2297,15 @@ export class CourtScene extends Phaser.Scene {
     const boxMinY = topServiceY + boxPadding
     const boxMaxY = centerY - boxPadding
 
-    const aim = aimDirection.clone()
-    if (aim.lengthSq() < 0.0001 || aim.y >= -0.02) {
-      aim.set(baseTarget.x - this.player.x, baseTarget.y - this.player.y)
-    }
-    aim.normalize()
+    const lateralIntent = Phaser.Math.Clamp(aimDirection.x, -1, 1)
+    const forwardIntent = Phaser.Math.Clamp(-aimDirection.y, 0, 1)
     const powerRatio = Phaser.Math.Clamp((servePowerMultiplier - 1) / 0.26, 0, 1)
-    const forwardIntent = Phaser.Math.Clamp(-aim.y, 0, 1)
-    const targetY = Phaser.Math.Clamp(
-      Phaser.Math.Linear(boxMaxY - 6, boxMinY + 6, forwardIntent) + Phaser.Math.Linear(8, -20, powerRatio),
-      boxMinY,
-      boxMaxY,
-    )
-    const aimY = Math.min(-0.08, aim.y)
-    const t = (targetY - this.player.y) / aimY
-    const projectedX = this.player.x + aim.x * Math.max(0, t)
-    const powerBiasX = Phaser.Math.Linear(5, -7, powerRatio)
+    const xOffset = lateralIntent * Phaser.Math.Linear(28, 66, 1 - powerRatio * 0.35)
+    const yOffset = Phaser.Math.Linear(14, -30, forwardIntent) + Phaser.Math.Linear(8, -12, powerRatio)
 
     return new Phaser.Math.Vector2(
-      Phaser.Math.Clamp(projectedX + powerBiasX, boxMinX, boxMaxX),
-      targetY,
+      Phaser.Math.Clamp(baseTarget.x + xOffset, boxMinX, boxMaxX),
+      Phaser.Math.Clamp(baseTarget.y + yOffset, boxMinY, boxMaxY),
     )
   }
 

@@ -56,11 +56,11 @@ export const audioTuning = {
   sampleMusicLoopSwapMinMs: 15000,
   sampleMusicLoopSwapMaxMs: 26000,
   impactIntensityCurve: 0.78,
-  serveImpactGainMax: 2.1,
-  racketImpactGainMax: 1.7,
-  bounceImpactGainMax: 1.6,
-  serveNoiseGainMax: 0.12,
-  racketNoiseGainMax: 0.09,
+  serveImpactGainMax: 1.65,
+  racketImpactGainMax: 1.42,
+  bounceImpactGainMax: 1.32,
+  serveNoiseGainMax: 0.085,
+  racketNoiseGainMax: 0.062,
 }
 
 export const audioEventProfile: Record<
