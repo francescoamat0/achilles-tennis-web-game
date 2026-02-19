@@ -168,6 +168,40 @@ export class AITacticsSystem {
         netY + aiTuning.deepTargetFromNetMax,
       )
     }
+    const difficultyErrorBias = Phaser.Math.Clamp(
+      difficultyProfile.missChance * 2 + difficultyProfile.errorDeg / 30,
+      0,
+      1,
+    )
+    const netMistakeChance = Phaser.Math.Clamp(
+      0.006 + difficultyErrorBias * (0.05 + incomingPressure * 0.08),
+      0,
+      0.22,
+    )
+    const longMistakeChance = Phaser.Math.Clamp(
+      0.004 + difficultyErrorBias * (0.04 + counterWindow * 0.08),
+      0,
+      0.18,
+    )
+    const wideMistakeChance = Phaser.Math.Clamp(0.006 + difficultyErrorBias * 0.07, 0, 0.16)
+    let mistakeErrorBoost = 1
+    if (!isDropShot && Math.random() < netMistakeChance) {
+      targetY = netY + Phaser.Math.Between(102, 152)
+      mistakeErrorBoost = 1.14
+    } else if (Math.random() < longMistakeChance) {
+      targetY = netY + aiTuning.deepTargetFromNetMax + Phaser.Math.Between(14, 58)
+      mistakeErrorBoost = 1.11
+    }
+
+    if (Math.random() < wideMistakeChance) {
+      const wideDirectionSign = Math.random() < 0.68 ? chosenSign : -chosenSign
+      targetX += wideDirectionSign * Phaser.Math.Between(20, 66)
+      const maxWideOffset = halfSingles + 30
+      targetX = Phaser.Math.Clamp(targetX, centerX - maxWideOffset, centerX + maxWideOffset)
+      mistakeErrorBoost = Math.max(mistakeErrorBoost, 1.08)
+    } else {
+      targetX = Phaser.Math.Clamp(targetX, centerX - halfSingles + 18, centerX + halfSingles - 18)
+    }
 
     const riskScale = pressure === 'push_point' ? 1.16 : pressure === 'defend_break' ? 0.84 : 1
     const shotType = this.pickShotType(profile, riskScale, incomingPressure, counterWindow, isDropShot)
@@ -195,6 +229,7 @@ export class AITacticsSystem {
         pressureErrorMul *
         counterErrorMul *
         dropShotErrorMul *
+        mistakeErrorBoost *
         difficultyProfile.shotErrorMultiplier,
       0.5,
       2.05,

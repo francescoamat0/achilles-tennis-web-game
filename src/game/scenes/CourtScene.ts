@@ -11,7 +11,13 @@ import { achillesModeTuning } from '../config/achillesConfig'
 import { ballTuning } from '../config/ballConfig'
 import { type VisualSampleCue, resolveVisualSampleKey } from '../assets/visualSampleConfig'
 import { ScoringSystem, type Side } from '../systems/ScoringSystem'
-import { advancedShotTuning, type ShotType, type TimingQuality, shotPowerTuning } from '../config/shotConfig'
+import {
+  advancedShotTuning,
+  shotPressureResponseTuning,
+  type ShotType,
+  type TimingQuality,
+  shotPowerTuning,
+} from '../config/shotConfig'
 import { ReadabilitySystem } from '../systems/ReadabilitySystem'
 import { InputMappingSystem, type FrameInputState } from '../systems/InputMappingSystem'
 import { AITacticsSystem } from '../systems/AITacticsSystem'
@@ -1638,9 +1644,15 @@ export class CourtScene extends Phaser.Scene {
       safetyModifierActive,
       incomingShotQuality: side === 'player' ? this.lastOpponentShotQuality : this.lastPlayerShotQuality,
       receiverPressureResistance:
-        side === 'player' ? 1 : side === 'opponent' ? aiDifficultyTuning[this.aiDifficulty].pressureResponseMultiplier : 1,
+        side === 'player'
+          ? shotPressureResponseTuning.playerPressureResponseMultiplier
+          : side === 'opponent'
+            ? aiDifficultyTuning[this.aiDifficulty].pressureResponseMultiplier
+            : 1,
       forcedDefensiveMaxChance:
-        side === 'player' ? 0 : aiDifficultyTuning[this.aiDifficulty].forcedDefensiveReplyMaxChance,
+        side === 'player'
+          ? shotPressureResponseTuning.playerForcedDefensiveMaxChance
+          : aiDifficultyTuning[this.aiDifficulty].forcedDefensiveReplyMaxChance,
     })
 
     this.ball.launch(

@@ -23,25 +23,27 @@ export const shotContextTuning = {
 export const incomingPressureTuning = {
   paceMin: 280,
   paceMax: 620,
-  pressureActivationStart: 0.52,
+  pressureActivationStart: 0.46,
   attackActivationStart: 0.74,
-  pressurePowerPenaltyMax: 0.12,
-  pressureJitterDegMax: 4.2,
+  pressurePowerPenaltyMax: 0.17,
+  pressureJitterDegMax: 5.4,
   attackPowerBoostMax: 0.04,
   attackJitterMultiplierMin: 0.91,
 } as const
 
 export const shotPressureResponseTuning = {
-  qualityWeight: 0.62,
-  physicalWeight: 0.38,
-  highQualityBoostStart: 0.72,
-  highQualityBoostMax: 0.16,
+  qualityWeight: 0.72,
+  physicalWeight: 0.28,
+  highQualityBoostStart: 0.68,
+  highQualityBoostMax: 0.24,
   carryDecay: 0.55,
-  forcedDefensiveBaseMax: 0.08,
-  forcedDefensivePressureExponent: 1.6,
-  forcedDefensiveJitterDeg: 2.1,
-  forcedDefensivePowerCap: 0.93,
-  defensivePressureRelief: 0.13,
+  forcedDefensiveBaseMax: 0.12,
+  forcedDefensivePressureExponent: 1.45,
+  forcedDefensiveJitterDeg: 2.8,
+  forcedDefensivePowerCap: 0.9,
+  defensivePressureRelief: 0.18,
+  playerPressureResponseMultiplier: 1.06,
+  playerForcedDefensiveMaxChance: 0.14,
 } as const
 
 export const precisionModeTuning: Record<

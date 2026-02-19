@@ -185,10 +185,21 @@ export class OpponentAISystem {
     }
 
     nextState.aiReactionRemainingMs = Math.max(0, nextState.aiReactionRemainingMs - input.deltaMs)
+    const emergencySkill = Phaser.Math.Clamp((profile.strikeReachMultiplier - 0.74) / 0.38, 0, 1)
+    const emergencyReactionWindowMs = Phaser.Math.Linear(
+      45,
+      aiTuning.emergencyReactionThresholdMs + 32,
+      emergencySkill,
+    )
+    const emergencyContactHeight = Phaser.Math.Linear(
+      24,
+      aiTuning.emergencyContactHeight + 10,
+      emergencySkill,
+    )
     const forceEmergencyContact =
       input.canHitBall &&
-      nextState.aiReactionRemainingMs <= aiTuning.emergencyReactionThresholdMs &&
-      input.ballHeight <= aiTuning.emergencyContactHeight
+      nextState.aiReactionRemainingMs <= emergencyReactionWindowMs &&
+      input.ballHeight <= emergencyContactHeight
     if (!input.canHitBall || (nextState.aiReactionRemainingMs > 0 && !forceEmergencyContact)) {
       return {
         state: nextState,
@@ -226,16 +237,26 @@ export class OpponentAISystem {
     nextState.aiPrepareArmed = false
     nextState.aiCommitLockRemainingMs = 0
     nextState.aiRecoveryRemainingMs = aiTuning.recoveryPenaltyMs
+    const difficultyTimingPenalty = Phaser.Math.Clamp(
+      profile.missChance * 0.52 + profile.errorDeg / 120,
+      0.05,
+      0.34,
+    )
     const timingSeverity = Phaser.Math.Clamp(
-      0.2 + offBalanceRatio * 0.2 + shotDecision.incomingPressure * 0.08 - shotDecision.counterWindow * 0.05,
+      0.18 +
+        difficultyTimingPenalty +
+        offBalanceRatio * 0.24 +
+        shotDecision.incomingPressure * 0.14 -
+        shotDecision.counterWindow * 0.08,
       0.12,
-      0.7,
+      0.9,
     )
     const mistimeChance = Phaser.Math.Clamp(
       profile.missChance *
-        (0.18 + offBalanceRatio * 0.52 + shotDecision.incomingPressure * 0.34),
+        (0.28 + offBalanceRatio * 0.64 + shotDecision.incomingPressure * 0.44) +
+        difficultyTimingPenalty * 0.08,
       0,
-      0.3,
+      0.45,
     )
     if (Math.random() < mistimeChance) {
       return {

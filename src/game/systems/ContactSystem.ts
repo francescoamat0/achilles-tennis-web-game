@@ -145,8 +145,9 @@ export class ContactSystem {
       0,
       1,
     )
+    const curvedIncomingPressure = Phaser.Math.Clamp(Math.pow(blendedIncomingPressure, 0.84), 0, 1)
     const effectiveIncomingPressure = Phaser.Math.Clamp(
-      blendedIncomingPressure * input.receiverPressureResistance,
+      curvedIncomingPressure * input.receiverPressureResistance,
       0,
       1,
     )
@@ -174,7 +175,7 @@ export class ContactSystem {
           activatedPressure *
           (0.85 + (runPenalty + stretchPenalty) * 1.8),
       0,
-      0.55,
+      0.62,
     )
     const forcedDefensiveReply = !input.isServe && Math.random() < forcedDefensiveChance
 
@@ -469,12 +470,12 @@ export class ContactSystem {
     const contextQuality = Phaser.Math.Clamp(1 - contextPenalty, 0, 1)
 
     return Phaser.Math.Clamp(
-      paceQuality * 0.3 +
-        depthQuality * 0.25 +
-        angleQuality * 0.18 +
-        spinQuality * 0.12 +
+      paceQuality * 0.27 +
+        depthQuality * 0.23 +
+        angleQuality * 0.16 +
+        spinQuality * 0.11 +
         timingQuality * 0.1 +
-        contextQuality * 0.05,
+        contextQuality * 0.13,
       0,
       1,
     )
