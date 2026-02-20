@@ -273,9 +273,28 @@ export class Ball {
     const clampedHeight = Math.min(this.height, ballTuning.maxTrackedHeight)
     const heightRatio = clampedHeight / ballTuning.maxTrackedHeight
     const screenOffsetY = clampedHeight * ballTuning.heightToScreenOffset
-    const ballScale = 1 + heightRatio * ballTuning.maxVisualScaleBoost
+    const speed2D = Math.sqrt(this.velocity.x * this.velocity.x + this.velocity.y * this.velocity.y)
+    const speedRatio = Phaser.Math.Clamp(speed2D / ballTuning.visualSpeedReference, 0, 1)
+    const spinVisualRatio = Phaser.Math.Clamp(
+      (Math.abs(this.topSpin) + Math.abs(this.sideSpin) * 0.62) / (ballTuning.maxSpin * 1.2),
+      0,
+      1,
+    )
+    const motionStretch = speedRatio * ballTuning.maxMotionStretch
+    const ballScale = 1 + heightRatio * ballTuning.maxVisualScaleBoost + speedRatio * 0.08
     const shadowScale = 1 - heightRatio * ballTuning.maxShadowShrink
-    const shadowAlpha = Phaser.Math.Linear(0.26, 0.09, heightRatio)
+    const shadowAlpha = Phaser.Math.Clamp(
+      Phaser.Math.Linear(0.26, 0.09, heightRatio) + speedRatio * ballTuning.fastShotShadowBoost,
+      0.08,
+      0.34,
+    )
+    const speedScaleX = ballScale * (1 + motionStretch * 0.58)
+    const speedScaleY = ballScale * (1 - motionStretch * 0.34)
+    const motionBearing = Math.atan2(this.velocity.y, this.velocity.x)
+    const spinRotation = (this.sideSpin * 1.22 + this.topSpin * 0.52) *
+      Phaser.Math.DegToRad(ballTuning.spinVisualRotationDeg)
+    const visualRotation = motionBearing * 0.07 + spinRotation * (0.4 + spinVisualRatio * 0.6)
+    const visualAlpha = Phaser.Math.Clamp(0.92 + speedRatio * 0.08, 0.9, 1)
 
     this.shadowVisual.setPosition(this.position.x, this.position.y)
     this.shadowVisual.setScale(shadowScale)
@@ -283,7 +302,9 @@ export class Ball {
     this.shadowVisual.setDepth(this.position.y - 1)
 
     this.ballVisual.setPosition(this.position.x, this.position.y - screenOffsetY)
-    this.ballVisual.setScale(this.baseVisualScale * ballScale)
+    this.ballVisual.setScale(this.baseVisualScale * speedScaleX, this.baseVisualScale * speedScaleY)
+    this.ballVisual.setRotation(visualRotation)
+    this.ballVisual.setAlpha(visualAlpha)
     this.ballVisual.setDepth(this.position.y - screenOffsetY + 1)
   }
 }

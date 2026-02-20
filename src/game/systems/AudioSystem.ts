@@ -198,7 +198,8 @@ export class AudioSystem {
   private playSampleEvent(event: AudioEvent, context?: AudioEventContext): boolean {
     const profile = audioEventProfile[event]
     const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.55, 0, 1)
-    const eventGain = Phaser.Math.Clamp(profile.gain * Phaser.Math.Linear(1.4, 2.05, intensity), 0.08, 0.96)
+    const shapedIntensity = Phaser.Math.Clamp(Math.pow(intensity, audioTuning.impactIntensityCurve), 0, 1)
+    const eventGain = Phaser.Math.Clamp(profile.gain * Phaser.Math.Linear(1.35, 2.24, shapedIntensity), 0.08, 0.98)
     const sfxVolume = eventGain * this.channelMix('sfx')
     const playedPrimary = this.playSampleOneShot(audioSampleConfig.sfx[event], sfxVolume, 0.03)
 
@@ -425,18 +426,32 @@ export class AudioSystem {
     }
 
     const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.65, 0, 1)
+    const shapedIntensity = Phaser.Math.Clamp(Math.pow(intensity, audioTuning.impactIntensityCurve), 0, 1)
     const profile = audioEventProfile.serve_hit
     const mainFrequency = profile.frequency * Phaser.Math.FloatBetween(0.95, 1.08)
     this.playTone(
       this.sfxNode,
       mainFrequency,
-      profile.durationMs,
-      profile.gain * Phaser.Math.Linear(0.9, 1.2, intensity),
+      profile.durationMs * Phaser.Math.Linear(0.92, 1.18, shapedIntensity),
+      profile.gain * Phaser.Math.Linear(0.9, audioTuning.serveImpactGainMax, shapedIntensity),
       profile.type,
       mainFrequency * 0.88,
     )
-    this.playTone(this.sfxNode, 112 * Phaser.Math.FloatBetween(0.96, 1.04), 70, 0.19, 'sine', 96)
-    this.playNoiseBurst(this.sfxNode, 42, 0.05, 2300, 1.8)
+    this.playTone(
+      this.sfxNode,
+      112 * Phaser.Math.FloatBetween(0.96, 1.04),
+      Phaser.Math.Linear(62, 86, shapedIntensity),
+      Phaser.Math.Linear(0.17, 0.24, shapedIntensity),
+      'sine',
+      96,
+    )
+    this.playNoiseBurst(
+      this.sfxNode,
+      Phaser.Math.Linear(32, 56, shapedIntensity),
+      Phaser.Math.Linear(0.044, audioTuning.serveNoiseGainMax, shapedIntensity),
+      Phaser.Math.Linear(2000, 3000, shapedIntensity),
+      Phaser.Math.Linear(1.45, 2.25, shapedIntensity),
+    )
   }
 
   private playRacketImpact(context?: AudioEventContext): void {
@@ -445,17 +460,24 @@ export class AudioSystem {
     }
 
     const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.58, 0, 1)
+    const shapedIntensity = Phaser.Math.Clamp(Math.pow(intensity, audioTuning.impactIntensityCurve), 0, 1)
     const profile = audioEventProfile.racket_hit
     const frequency = profile.frequency * Phaser.Math.FloatBetween(0.96, 1.05)
     this.playTone(
       this.sfxNode,
       frequency,
-      profile.durationMs,
-      profile.gain * Phaser.Math.Linear(0.9, 1.18, intensity),
+      profile.durationMs * Phaser.Math.Linear(0.92, 1.15, shapedIntensity),
+      profile.gain * Phaser.Math.Linear(0.9, audioTuning.racketImpactGainMax, shapedIntensity),
       profile.type,
       frequency * 0.9,
     )
-    this.playNoiseBurst(this.sfxNode, 34, 0.035, 1900, 1.6)
+    this.playNoiseBurst(
+      this.sfxNode,
+      Phaser.Math.Linear(28, 46, shapedIntensity),
+      Phaser.Math.Linear(0.032, audioTuning.racketNoiseGainMax, shapedIntensity),
+      Phaser.Math.Linear(1700, 2500, shapedIntensity),
+      Phaser.Math.Linear(1.35, 1.95, shapedIntensity),
+    )
   }
 
   private playBounceImpact(context?: AudioEventContext): void {
@@ -464,13 +486,14 @@ export class AudioSystem {
     }
 
     const intensity = Phaser.Math.Clamp(context?.intensity ?? 0.5, 0, 1)
+    const shapedIntensity = Phaser.Math.Clamp(Math.pow(intensity, audioTuning.impactIntensityCurve), 0, 1)
     const profile = audioEventProfile.ground_bounce
     const frequency = profile.frequency * Phaser.Math.FloatBetween(0.92, 1.06)
     this.playTone(
       this.sfxNode,
       frequency,
-      profile.durationMs + 20,
-      profile.gain * Phaser.Math.Linear(0.9, 1.2, intensity),
+      (profile.durationMs + 20) * Phaser.Math.Linear(0.92, 1.14, shapedIntensity),
+      profile.gain * Phaser.Math.Linear(0.9, audioTuning.bounceImpactGainMax, shapedIntensity),
       'sine',
       frequency * 0.74,
     )

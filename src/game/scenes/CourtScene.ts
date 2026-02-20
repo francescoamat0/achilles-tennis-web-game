@@ -831,7 +831,7 @@ export class CourtScene extends Phaser.Scene {
     }
 
     const speed = this.ball.getVelocity().length()
-    if (speed < 420) {
+    if (speed < 340) {
       return
     }
 
@@ -839,14 +839,14 @@ export class CourtScene extends Phaser.Scene {
     if (this.cc0TrailSampleRemainingMs > 0) {
       return
     }
-    this.cc0TrailSampleRemainingMs = 46
+    this.cc0TrailSampleRemainingMs = 40
 
     const ballPosition = this.ball.getPosition()
     const trailY = ballPosition.y - this.ball.getHeight() * ballTuning.heightToScreenOffset * 0.84
-    const speedMul = Phaser.Math.Clamp(speed / 920, 0.72, 1.24)
+    const speedMul = Phaser.Math.Clamp((speed - 340) / 820, 0, 1)
     this.spawnCC0Vfx('trail', ballPosition.x, trailY, {
-      scale: 0.06 * speedMul,
-      alpha: 0.26,
+      scale: Phaser.Math.Linear(0.042, 0.104, speedMul),
+      alpha: Phaser.Math.Linear(0.14, 0.42, speedMul),
       durationMs: 150,
       tint: 0xbdd8ff,
       blendMode: Phaser.BlendModes.ADD,
@@ -1516,7 +1516,11 @@ export class CourtScene extends Phaser.Scene {
 
     let direction: Phaser.Math.Vector2
     if (isServe) {
-      const target = this.getServeTargetPoint('player', this.serveIsDeuceCourt)
+      const target = this.getPlayerServeTargetPoint(
+        this.serveIsDeuceCourt,
+        this.player.getAimDirection(),
+        this.pendingPlayerSwingPowerMul,
+      )
       direction = new Phaser.Math.Vector2(target.x - this.player.x, target.y - this.player.y).normalize()
     } else {
       direction = this.player.getAimDirection()
@@ -1675,14 +1679,30 @@ export class CourtScene extends Phaser.Scene {
     if (side === 'opponent') {
       this.opponent.triggerHitPose()
     }
-    const strikeIntensity = Phaser.Math.Clamp(strike.speedMultiplier - 0.84, 0, 0.9)
+    const spinIntensity = Phaser.Math.Clamp(
+      (Math.abs(strike.topSpin) + Math.abs(strike.sideSpin) * 0.7) / 1.45,
+      0,
+      1,
+    )
+    const strikeIntensity = Phaser.Math.Clamp(
+      (strike.speedMultiplier - (isServe ? 0.72 : 0.84)) * 0.96 +
+        strike.shotQuality * 0.42 +
+        spinIntensity * 0.18 +
+        (isServe ? 0.1 : 0),
+      0,
+      1,
+    )
     this.audioSystem.emit(isServe ? 'serve_hit' : 'racket_hit', {
       actor: side,
       intensity: strikeIntensity,
     })
     this.spawnCC0Vfx('impact', actor.x + strike.launchDirection.x * 12, actor.y + strike.launchDirection.y * 12, {
-      scale: Phaser.Math.Linear(0.084, 0.138, strikeIntensity),
-      alpha: 0.58,
+      scale: Phaser.Math.Linear(
+        0.084,
+        isServe ? 0.168 : 0.142,
+        Phaser.Math.Clamp(strikeIntensity * 0.8 + strike.shotQuality * 0.2, 0, 1),
+      ),
+      alpha: Phaser.Math.Linear(0.46, 0.68, strikeIntensity),
       durationMs: 170,
       tint: side === 'player' ? 0xcde6ff : 0xb7ddff,
       blendMode: Phaser.BlendModes.ADD,
@@ -1774,8 +1794,13 @@ export class CourtScene extends Phaser.Scene {
     if (!this.shotActive || !this.ball.didBounceThisFrame()) {
       return
     }
+    const bounceSpin = Phaser.Math.Clamp(Math.abs(this.ball.getTopSpin()) / 1.1, 0, 1)
     this.audioSystem.emit('ground_bounce', {
-      intensity: Phaser.Math.Clamp(this.ball.getVelocity().length() / 560, 0.2, 1),
+      intensity: Phaser.Math.Clamp(
+        this.ball.getVelocity().length() / 620 + bounceSpin * 0.34 + this.lastShotQuality * 0.16,
+        0.2,
+        1,
+      ),
     })
 
     this.currentShotBounceCount += 1
@@ -2255,6 +2280,35 @@ export class CourtScene extends Phaser.Scene {
 
   private getServeTargetPoint(server: Side, isDeuceCourt: boolean): Phaser.Math.Vector2 {
     return this.rulesEngine.getServeTargetPoint(server, isDeuceCourt)
+  }
+
+  private getPlayerServeTargetPoint(
+    isDeuceCourt: boolean,
+    aimDirection: Phaser.Math.Vector2,
+    servePowerMultiplier: number,
+  ): Phaser.Math.Vector2 {
+    const baseTarget = this.getServeTargetPoint('player', isDeuceCourt)
+    const serveBox = this.getServeTargetBox('player', isDeuceCourt)
+    const centerX = worldBounds.width / 2
+    const centerY = worldBounds.height / 2
+    const halfSinglesW = courtDimensions.singlesWidth / 2
+    const topServiceY = centerY - courtDimensions.serviceLineOffset
+    const boxPadding = 10
+    const boxMinX = serveBox === 'top_left' ? centerX - halfSinglesW + boxPadding : centerX + boxPadding
+    const boxMaxX = serveBox === 'top_left' ? centerX - boxPadding : centerX + halfSinglesW - boxPadding
+    const boxMinY = topServiceY + boxPadding
+    const boxMaxY = centerY - boxPadding
+
+    const lateralIntent = Phaser.Math.Clamp(aimDirection.x, -1, 1)
+    const forwardIntent = Phaser.Math.Clamp(-aimDirection.y, 0, 1)
+    const powerRatio = Phaser.Math.Clamp((servePowerMultiplier - 1) / 0.26, 0, 1)
+    const xOffset = lateralIntent * Phaser.Math.Linear(28, 66, 1 - powerRatio * 0.35)
+    const yOffset = Phaser.Math.Linear(14, -30, forwardIntent) + Phaser.Math.Linear(8, -12, powerRatio)
+
+    return new Phaser.Math.Vector2(
+      Phaser.Math.Clamp(baseTarget.x + xOffset, boxMinX, boxMaxX),
+      Phaser.Math.Clamp(baseTarget.y + yOffset, boxMinY, boxMaxY),
+    )
   }
 
   private isInsideSinglesCourt(point: Phaser.Math.Vector2): boolean {
