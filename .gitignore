@@ -12,6 +12,16 @@ dist
 dist-ssr
 *.local
 
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Local-only planning and agent notes
+AGENT.md
+docs/MILESTONES.md
+docs/archive/SPEC.mvp.md
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

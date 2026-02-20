@@ -1,11 +1,11 @@
 # Third-Party Assets (CC0)
 
-This file tracks all third-party assets vendored under `/Users/francescoamato/dev/tennis-vibe-web/public/assets/cc0`.
+This file tracks all third-party assets vendored under `public/assets/cc0`.
 
 ## Policy
 - License target: CC0 only.
-- Source-of-truth registry: `/Users/francescoamato/dev/tennis-vibe-web/src/game/assets/cc0AssetRegistry.ts`.
-- Validation gate: `/Users/francescoamato/dev/tennis-vibe-web/scripts/check-cc0-assets.mjs`.
+- Source-of-truth registry: `src/game/assets/cc0AssetRegistry.ts`.
+- Validation gate: `scripts/check-cc0-assets.mjs`.
 - Size budget: ~25 MB total.
 - Safety gate: only whitelisted media extensions are allowed (`audio: .ogg/.wav/.mp3`, `visual: .png/.jpg/.jpeg/.webp`); executables/scripts are rejected.
 - Trusted source policy: only well-known public repositories (currently Kenney and Freesound), all via HTTPS.
@@ -18,7 +18,7 @@ This file tracks all third-party assets vendored under `/Users/francescoamato/de
 - CC0 detour delivery is complete; roadmap execution now resumes from M6.
 
 ## Operator Notes
-- Maintenance runbook: `/Users/francescoamato/dev/tennis-vibe-web/docs/ASSET_PACK_OPERATIONS.md`.
+- Maintenance runbook: `docs/ASSET_PACK_OPERATIONS.md`.
 - Required pre-commit gates for any CC0 change:
   - `bun run check:cc0-assets`
   - `bun run build`

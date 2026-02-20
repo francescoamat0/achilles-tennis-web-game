@@ -5,6 +5,11 @@ declare module 'bun:test' {
     not: Matchers<T>
     toBe(expected: unknown): void
     toEqual(expected: unknown): void
+    toBeCloseTo(expected: number, numDigits?: number): void
+    toBeGreaterThan(expected: number): void
+    toBeGreaterThanOrEqual(expected: number): void
+    toBeLessThan(expected: number): void
+    toBeLessThanOrEqual(expected: number): void
     toBeNull(): void
     toBeUndefined(): void
     toBeTruthy(): void
