@@ -1,4 +1,4 @@
-# Broken Achilles' Tennis Web Game
+# Broken Achilles' Tennis
 
 This web-based game stems out of (unfortunate) personal experience. I ruptured my Achilles tendon while playing tennis and had a completely rational thought:
 "what if I could still play tennis with crutches and a giant brace?"
@@ -57,9 +57,28 @@ Then open the localhost URL.
 - Pause: `ESC`
 - In-match help overlay: `H`
 
+### Controller support
+
+In the current state, gamepad input is integrated for in-match gameplay, but menus are still keyboard-driven for now.
+
+- Works with controller: movement, aim, hit/charge, shot type, spin adjust, pace/safety modifiers, pause toggle.
+- Still keyboard-only: main menu navigation and pause-menu command navigation.
+
+Current gamepad mapping (Xbox-style labels usually match, but browser mappings can vary):
+
+- Move: `Left stick`
+- Aim: `Right stick`
+- Charge shot: `RT` (hold/release)
+- Tap hit: `A`
+- Shot type: `X` (flat), `Y` (topspin), `B` (slice)
+- Spin adjust: `LB` / `RB`
+- Pace modifier: `LT`
+- Safety modifier: `L3` (left stick press)
+- Pause: `Menu/Start`
+
 ## Game dynamics
 
-### Rally loop (what actually happens)
+### Rally loop
 
 1. `InputMappingSystem` reads keyboard/mouse (and gamepad), including charge release and shot modifiers.
 2. `ContactSystem` evaluates timing (`early` / `perfect` / `late`) and computes strike quality from timing, movement penalties, and pressure context.
